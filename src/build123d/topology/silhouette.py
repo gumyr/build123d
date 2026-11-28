@@ -48,7 +48,7 @@ from OCP.BRepAlgoAPI import BRepAlgoAPI_Common, BRepAlgoAPI_Splitter
 from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeEdge, BRepBuilderAPI_MakeFace
 from OCP.BRepTopAdaptor import BRepTopAdaptor_TopolTool
 from OCP.Contap import Contap_Contour, Contap_IType, Contap_Line
-from OCP.Geom import Geom_Plane
+from OCP.Geom import Geom_Plane, Geom_TrimmedCurve
 from OCP.GeomProjLib import GeomProjLib
 from OCP.collections import List_TopoDS_Shape
 from OCP.gp import gp_Ax3, gp_Dir, gp_Pln, gp_Pnt, gp_Pnt2d, gp_Vec
@@ -660,7 +660,9 @@ def curve_shadow(edge: Edge, plane: Plane, direction: Vector) -> list[Edge]:
             frame.from_local_coords(Vector(extent.max.X, 0, 0)),
         )
     first, last = BRep_Tool.Range_s(edge.wrapped)
-    curve = BRep_Tool.Curve_s(edge.wrapped, first, last)
+    # A straight edge lies on an endless line, whose shadow would be made
+    # over the whole of it and lose every digit at the edge's own parameters
+    curve = Geom_TrimmedCurve(BRep_Tool.Curve_s(edge.wrapped, first, last), first, last)
     geom_plane = Geom_Plane(
         gp_Ax3(gp_Pnt(*plane.origin), gp_Dir(*plane.z_dir), gp_Dir(*plane.x_dir))
     )
