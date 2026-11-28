@@ -1009,11 +1009,25 @@ class Mixin1D(Shape[TOPODS]):
         summand_edges = [e for summand in summands for e in summand.edges()]
         brought = [s.wrapped for s in summands]
 
+        # An edge lying on another connects to it at the end they share, so
+        # joining would keep both, one on top of the other; a fuse merges them
+        own_edges = [] if self.is_empty else list(self.edges())
+        doubled = any(
+            shorter.is_subset_of(longer)
+            for index, summand_edge in enumerate(summand_edges)
+            for placed in own_edges + summand_edges[:index]
+            for shorter, longer in [
+                sorted((summand_edge, placed), key=lambda edge: edge.length)
+            ]
+        )
+
         if self.is_empty:  # an empty object
             if len(summands) == 1:
                 sum_shape: Edge | Wire | Shape = summands[0]
             else:
                 try:
+                    if doubled:
+                        raise ValueError("Edges lying on one another are fused")
                     sum_shape = _joined_wire(summand_edges, [], brought)
                 except (ValueError, RuntimeError, Standard_ConstructionError):
                     # pylint: disable=[no-member]
@@ -1022,6 +1036,8 @@ class Mixin1D(Shape[TOPODS]):
                         sum_shape._history.with_inputs([], brought)
         else:
             try:
+                if doubled:
+                    raise ValueError("Edges lying on one another are fused")
                 sum_shape = _joined_wire(
                     self.edges() + ShapeList(summand_edges), [self.wrapped], brought
                 )

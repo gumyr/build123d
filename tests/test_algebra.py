@@ -563,6 +563,36 @@ class AlgebraTests(unittest.TestCase):
         self.assertTrue(isinstance(l2, Curve))
         self.assertEqual(len(l2.edges()), 2)
 
+    def test_curve_plus_overlapping(self):
+        # Curves that lie on one another connect at the end they share; they
+        # are merged all the same, the overlap counted once
+        line = Line((0, 0), (4, 0))
+        for name, other in (
+            ("shares the end", Line((2, 0), (4, 0))),
+            ("shares the start", Line((0, 0), (2, 0))),
+            ("identical", Line((0, 0), (4, 0))),
+        ):
+            with self.subTest(name):
+                for merged in (line + other, other + line, Curve() + [line, other]):
+                    self.assertIsInstance(merged, Edge)
+                    self.assertAlmostEqual(merged.length, 4, 5)
+        # running the other way the overlap is still counted once
+        back = Line((4, 0), (2, 0))
+        for merged in (line + back, back + line):
+            self.assertAlmostEqual(sum(edge.length for edge in merged.edges()), 4, 5)
+        half = CenterArc((0, 0), 3, 0, 180)
+        merged = half + CenterArc((0, 0), 3, 0, 90)
+        self.assertEqual(len(merged.edges()), 1)
+        self.assertAlmostEqual(merged.length, 3 * math.pi, 5)
+        # an edge lying on one edge of a wire leaves the wire as it was
+        path = Polyline((0, 0), (4, 0), (4, 4))
+        merged = path + Line((2, 0), (4, 0))
+        self.assertEqual(len(merged.edges()), 2)
+        self.assertAlmostEqual(sum(edge.length for edge in merged.edges()), 8, 5)
+        # curves that leave a point the same way and part are both kept
+        fork = line + TangentArc((0, 0), (2, 1), tangent=(1, 0))
+        self.assertEqual(len(fork.edges()), 2)
+
     def test_curve_plus_nothing(self):
         e1 = Edge.make_line((0, 1), (1, 1))
         l = e1 + Curve()
@@ -815,6 +845,29 @@ class AlgebraTests(unittest.TestCase):
         self.assertTupleAlmostEquals(vertices[1], (0.5, 0.5, 0.0), 6)
         self.assertTupleAlmostEquals(vertices[2], (1.0, 0.5, 0.0), 6)
         self.assertTupleAlmostEquals(vertices[3], (1.0, -0.5, 0.0), 6)
+
+    def test_minus_keeps_the_kind_cut_from(self):
+        # What is left of a line is a curve, whatever was taken from it
+        line = Line((-5, 0), (5, 0))
+        for tool in (Line((-1, 0), (1, 0)), Rectangle(6, 6), Box(4, 4, 4)):
+            with self.subTest(tool=type(tool).__name__):
+                remains = line - tool
+                self.assertIsInstance(remains, Curve)
+                self.assertEqual(len(remains.edges()), 2)
+                self.assertEqual(remains._dim, 1)
+        # as a wire in pieces is whatever it would be less another curve
+        path = Polyline((-5, 0), (0, 0), (0, 5))
+        less_curve = path - Line((-1, 0), (1, 0))
+        for tool in (Rectangle(6, 6), Box(4, 4, 4)):
+            with self.subTest(tool=type(tool).__name__):
+                remains = path - tool
+                self.assertIs(type(remains), type(less_curve))
+                self.assertEqual(remains._dim, 1)
+                self.assertEqual(remains.faces(), [])
+        self.assertIsInstance(Rectangle(6, 6) - Box(4, 4, 4), Sketch)
+        # the pieces left can be added to like any other curve
+        longer = (line - Rectangle(6, 6)) + Line((5, 0), (5, 5))
+        self.assertAlmostEqual(sum(edge.length for edge in longer.edges()), 9, 5)
 
     def test_3d_2d_minus(self):
         box = Box(1, 1, 1)

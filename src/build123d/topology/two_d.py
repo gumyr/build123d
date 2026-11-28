@@ -1188,7 +1188,11 @@ class Face(Mixin2D[TopoDS_Face]):
 
     @property
     def center_location(self) -> Location:
-        """Location at the center of face"""
+        """Location at the middle of the face's surface parameters, z along
+        the normal there.
+
+        On a flat face that is not symmetrical this is not :meth:`center`,
+        and it can lie off the face: in the notch of an L shape, for one."""
         self._needs_geometry("center")
         origin = self.position_at(0.5, 0.5)
         return Plane(origin, z_dir=self.normal_at(origin)).location

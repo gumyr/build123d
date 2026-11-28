@@ -108,6 +108,31 @@ class TestProjection(unittest.TestCase):
             self.assertGreater(curved.bounding_box().min.X, widest.X - 1)
             self.assertAlmostEqual(curved.area / flat.area, 1, delta=0.02)
 
+    def test_path_where_the_centre_is_not_behind_the_surface(self):
+        """The normal comes from the faces the path lies on, so the faces
+        land on the wall the path is on wherever the shape's centre is"""
+        squares = [Pos(x, 0) * Face.make_rect(2, 2) for x in (1, 5)]
+        # round the bore of a tube, whose centre is in front of the wall
+        tube = Solid.make_cylinder(20, 30) - Solid.make_cylinder(15, 30)
+        bore = Edge.make_circle(15, Plane.XY.offset(15))
+        for square in tube.project_faces(squares, bore, start=0.1):
+            centre = square.center()
+            self.assertAlmostEqual(Vector(centre.X, centre.Y).length, 15, delta=0.1)
+        # round the hole of a torus
+        torus = Solid.make_torus(30, 8)
+        for square in torus.project_faces(squares, Edge.make_circle(22), start=0.1):
+            self.assertAlmostEqual(square.center().length, 22, delta=0.1)
+        # along an edge two faces share, the normal is that of both
+        block = Solid.make_box(40, 40, 20)
+        rim = block.faces().sort_by(Axis.Z)[-1].edges().sort_by(Axis.Y)[0]
+        for square in block.project_faces(squares, rim, start=0.2):
+            self.assertEqual(len(square.faces()), 2)
+        # a path off the shape still finds the surface beneath it
+        above = Edge.make_line((5, 20, 25), (35, 20, 25))
+        for square in block.project_faces(squares, above, start=0.2):
+            self.assertAlmostEqual(square.center().Z, 20, 5)
+            self.assertAlmostEqual(square.area, 4, 5)
+
     def test_faces_round_a_closed_path(self):
         # two squares 10 apart, started near the end of a circle round a cylinder
         cylinder = Solid.make_cylinder(10, 20)

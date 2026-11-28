@@ -48,7 +48,7 @@ from OCP.BRepAlgoAPI import BRepAlgoAPI_Common, BRepAlgoAPI_Splitter
 from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeEdge, BRepBuilderAPI_MakeFace
 from OCP.BRepTopAdaptor import BRepTopAdaptor_TopolTool
 from OCP.Contap import Contap_Contour, Contap_IType, Contap_Line
-from OCP.Geom import Geom_Plane
+from OCP.Geom import Geom_Plane, Geom_TrimmedCurve
 from OCP.GeomProjLib import GeomProjLib
 from OCP.collections import List_TopoDS_Shape
 from OCP.gp import gp_Ax3, gp_Dir, gp_Pln, gp_Pnt, gp_Pnt2d, gp_Vec
@@ -356,13 +356,28 @@ def split_by_silhouette(shape: Shape, viewer: Viewer) -> tuple[Shape, ShapeHisto
 
 
 def front_facing(faces: ShapeList[Face], viewer: Viewer) -> ShapeList[Face]:
-    """The faces that look toward the viewer: the normal at an interior point
-    has a component against the viewing direction. A face seen edge-on, its
-    normal perpendicular to the view but for noise, looks neither way."""
+    """The faces that look toward the viewer: the normal has a component
+    against the viewing direction. A face seen edge-on, its normal
+    perpendicular to the view but for noise, looks neither way.
+
+    A face split along the silhouette looks one way all over, so a curved one
+    is judged where its normal lies most nearly along the view. Its interior
+    point alone can lie beside the silhouette, where the normal is all but
+    perpendicular to the view: half a sphere seen from a degree off its
+    equator would look neither way.
+    """
     kept: ShapeList[Face] = ShapeList()
     for face in faces:
         point = face.interior_point()
-        if face.normal_at(point).dot(viewer.direction_at(point)) < -_GRAZING:
+        most = face.normal_at(point).dot(viewer.direction_at(point))
+        if face.is_planar is None:
+            for u, v in ((u, v) for u in (0.2, 0.5, 0.8) for v in (0.2, 0.5, 0.8)):
+                if face.is_inside(u, v):
+                    along = face.normal_at(u, v).dot(
+                        viewer.direction_at(face.position_at(u, v))
+                    )
+                    most = max(most, along, key=abs)
+        if most < -_GRAZING:
             kept.append(face)
     return kept
 
@@ -660,7 +675,9 @@ def curve_shadow(edge: Edge, plane: Plane, direction: Vector) -> list[Edge]:
             frame.from_local_coords(Vector(extent.max.X, 0, 0)),
         )
     first, last = BRep_Tool.Range_s(edge.wrapped)
-    curve = BRep_Tool.Curve_s(edge.wrapped, first, last)
+    # A straight edge lies on an endless line, whose shadow would be made
+    # over the whole of it and lose every digit at the edge's own parameters
+    curve = Geom_TrimmedCurve(BRep_Tool.Curve_s(edge.wrapped, first, last), first, last)
     geom_plane = Geom_Plane(
         gp_Ax3(gp_Pnt(*plane.origin), gp_Dir(*plane.z_dir), gp_Dir(*plane.x_dir))
     )

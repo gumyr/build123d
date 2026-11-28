@@ -74,9 +74,8 @@ with :math:`B^3 \subset C^3, B^2 \subset C^2` and :math:`B^1 \subset C^1`
       contact of lower dimension.
 
 For :math:`n=1`, :math:`+` joins curves that meet end to end into a single
-``Wire``. Where two curves overlap and share an end, both are kept, so the
-result holds the same points but its edges overlap and its total length is
-greater. The laws below hold for curves as sets of points.
+``Wire``, and merges curves that lie on one another, so the length of an
+overlap is counted once.
 
 ``-`` is a binary operation. There is no unary minus: a shape has no negative,
 and ``-a`` is not defined for the members of :math:`C^n`.

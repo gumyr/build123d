@@ -31,7 +31,7 @@ import unittest
 from math import pi, sqrt
 from unittest.mock import patch
 
-from build123d.build_enums import GeomType, Keep
+from build123d.build_enums import GeomType, Hit, Keep
 from build123d.geometry import Axis, Location, Plane, Pos, Rot, Vector
 from build123d.objects_curve import Line, Spline
 from build123d.objects_part import Box, Cone, Cylinder, Sphere, Torus
@@ -326,6 +326,20 @@ class TestFrontFacing(unittest.TestCase):
         self.assertEqual(
             len(front_facing(ShapeList([ring]), Viewer.along((0, 0, 1)))), 0
         )
+
+    def test_a_sphere_seen_just_off_its_equator(self):
+        """The interior point of each half lies beside the silhouette, where
+        the normal is all but perpendicular to the view"""
+        sphere = Sphere(10)
+        for rise in (0, 0.005, 0.02, 0.035, 0.06):
+            with self.subTest(rise=rise):
+                area, _ = front_area(sphere, Viewer.along((0, 1, rise)))
+                self.assertAlmostEqual(area, sphere.area / 2, delta=0.01)
+        # which is what a projection of what can be seen goes by
+        disc = Pos(0, -30, -0.6) * (Rot(90, 0, 0) * Circle(3).face())
+        landed = disc.project_to_shape(sphere, (0, 1, 0.02), hit=Hit.VISIBLE)
+        self.assertEqual(len(landed), 1)
+        self.assertAlmostEqual(landed[0].area, 28.94, delta=0.05)
 
     def test_edge_on_faces_are_not_front_facing(self):
         faces = Box(10, 10, 10).faces()

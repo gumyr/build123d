@@ -1388,6 +1388,21 @@ class TestProjectToPlane(unittest.TestCase):
         points = project_to_plane([Vertex(5, 5, 5), (10, 0, 20)], workplane=Plane.XZ)
         self.assertEqual(points, [Vector(5, 5, 0), Vector(10, 20, 0)])
 
+    def test_straight_edges_tilted_to_the_plane(self):
+        # A straight edge lies on an endless line; its shadow has to be that
+        # of the edge alone, with its ends under the ends of the edge
+        tilted = Edge.make_line((0, 0, 0), (1, 1, 1))
+        shadow = project_to_plane(tilted, Plane.XY).edge()
+        self.assertEqual(shadow.position_at(0), Vector(0, 0, 0))
+        self.assertEqual(shadow.position_at(1), Vector(1, 1, 0))
+        path = Polyline((0, 0, 0), (1, 0, 1), (1, 1, 2))
+        shadows = project_to_plane(path, Plane.XY).edges()
+        self.assertTrue(all(edge.is_valid for edge in shadows))
+        self.assertAlmostEqual(sum(edge.length for edge in shadows), 2, 5)
+        self.assertEqual(
+            project_to_plane(path, Plane.XY).bounding_box().size, Vector(1, 1, 0)
+        )
+
     def test_curved_faces_cast_full_shadows(self):
         # A closed curved face folds back on itself along the direction and a
         # lone face has no hidden side: every part of it casts a shadow
