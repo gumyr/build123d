@@ -356,13 +356,28 @@ def split_by_silhouette(shape: Shape, viewer: Viewer) -> tuple[Shape, ShapeHisto
 
 
 def front_facing(faces: ShapeList[Face], viewer: Viewer) -> ShapeList[Face]:
-    """The faces that look toward the viewer: the normal at an interior point
-    has a component against the viewing direction. A face seen edge-on, its
-    normal perpendicular to the view but for noise, looks neither way."""
+    """The faces that look toward the viewer: the normal has a component
+    against the viewing direction. A face seen edge-on, its normal
+    perpendicular to the view but for noise, looks neither way.
+
+    A face split along the silhouette looks one way all over, so a curved one
+    is judged where its normal lies most nearly along the view. Its interior
+    point alone can lie beside the silhouette, where the normal is all but
+    perpendicular to the view: half a sphere seen from a degree off its
+    equator would look neither way.
+    """
     kept: ShapeList[Face] = ShapeList()
     for face in faces:
         point = face.interior_point()
-        if face.normal_at(point).dot(viewer.direction_at(point)) < -_GRAZING:
+        most = face.normal_at(point).dot(viewer.direction_at(point))
+        if face.is_planar is None:
+            for u, v in ((u, v) for u in (0.2, 0.5, 0.8) for v in (0.2, 0.5, 0.8)):
+                if face.is_inside(u, v):
+                    along = face.normal_at(u, v).dot(
+                        viewer.direction_at(face.position_at(u, v))
+                    )
+                    most = max(most, along, key=abs)
+        if most < -_GRAZING:
             kept.append(face)
     return kept
 
