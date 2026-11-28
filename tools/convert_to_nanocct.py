@@ -35,6 +35,12 @@ desc:
        an expression (an ``if`` test, say) cannot be rewritten and is
        reported: move it into a statement of its own. ``ParOnEdgeS1(n)[0]``
        loses its ``[0]``, the other way round.
+    5. Kernel defects: nanocct's ``ShapeUpgrade_UnifySameDomain`` add-on
+       repairs the seam damage behind several of the defects recorded in
+       tests/test_occt_defects.py. Those tests are marked as strict expected
+       failures with ``@occt_defect(issue, ...)``, so passing would fail the
+       run; the mark is removed from each test whose issue is in the
+       FIXED_DEFECTS table, which then has to pass.
 
     Configuration (pyproject.toml, the CI workflows, .pylintrc, the README
     badge) is not edited: the script lists every line in those files that
@@ -163,6 +169,10 @@ OUT_PARAMS = {
     "FindFont": OutParams({2: 2}, 2),  # the aspect is in/out: still passed
     "NewDocument": OutParams({2: 1}, 1, rename="NewDocument__TDocStd_Document"),
 }
+
+#: build123d issues whose OpenCascade defect no longer shows under nanocct:
+#: the ``@occt_defect`` mark comes off the tests recorded against them.
+FIXED_DEFECTS = {590, 902, 1123, 1271, 1363, 1428}
 
 #: Methods that return a 1-tuple in OCP and a value in nanocct.
 ONE_TUPLE_METHODS = {"ParOnEdgeS1", "ParOnEdgeS2", "ParOnFaceS1", "ParOnFaceS2"}
@@ -376,6 +386,8 @@ class FileConverter:
                 self.import_(node)
             elif isinstance(node, (ast.Assign, ast.Expr)):
                 self.statement(node)
+            elif isinstance(node, ast.FunctionDef):
+                self.defect_marks(node)
             elif isinstance(node, ast.Name):
                 self.name(node)
             elif isinstance(node, ast.Call):
@@ -435,6 +447,31 @@ class FileConverter:
         if any(a.name == "OCP" or a.name.startswith("OCP.") for a in node.names):
             text = self.segment(node)
             self.replace(node, re.sub(r"\bOCP\b", "nanocct", text))
+
+    def defect_marks(self, node: ast.FunctionDef) -> None:
+        """``@occt_defect(issue, ...)`` on a test whose defect is fixed under
+        nanocct: the mark is removed, so the test is expected to pass."""
+        for mark in node.decorator_list:
+            if not (
+                isinstance(mark, ast.Call)
+                and isinstance(mark.func, ast.Name)
+                and mark.func.id == "occt_defect"
+                and mark.args
+            ):
+                continue
+            issue = mark.args[0]
+            if not isinstance(issue, ast.Constant) or issue.value not in FIXED_DEFECTS:
+                continue
+            assert mark.end_lineno is not None
+            # the whole lines of the mark, its "@" included
+            self.edits.append(
+                Edit(
+                    self.offset(mark.lineno, 0), self.offset(mark.end_lineno + 1, 0), ""
+                )
+            )
+            self.report.notes.append(
+                f"{self.path}: {node.name} is now expected to pass (#{issue.value})"
+            )
 
     def name(self, node: ast.Name) -> None:
         """An OCP collection class name -> nanocct's generic spelling."""
@@ -613,7 +650,11 @@ class FileConverter:
 # ---------------------------------------------------------------------------
 
 
-SKIP_DIRS = {"__pycache__", "site-packages", "build", "dist"}
+#: What a run converts when no paths are given: the package, its tests, and
+#: the scripts the documentation and the examples are built from.
+DEFAULT_PATHS = ["src/build123d", "tests", "docs", "examples"]
+
+SKIP_DIRS = {"__pycache__", "site-packages", "build", "_build", "dist"}
 
 
 def python_files(root: Path, paths: list[str]) -> list[Path]:
@@ -659,8 +700,8 @@ def main() -> int:
     parser.add_argument(
         "paths",
         nargs="*",
-        default=["src/build123d", "tests"],
-        help="files or directories under --root to convert (default: src/build123d tests)",
+        default=DEFAULT_PATHS,
+        help=f"files or directories under --root to convert (default: {' '.join(DEFAULT_PATHS)})",
     )
     parser.add_argument(
         "--root",
@@ -684,7 +725,11 @@ def main() -> int:
             continue
         report.changed.append(path)
         if args.apply:
-            path.write_text(converted, encoding="utf-8")
+            # a file with Windows line endings keeps them
+            crlf = b"\r\n" in path.read_bytes()
+            path.write_text(
+                converted, encoding="utf-8", newline="\r\n" if crlf else None
+            )
 
     kernel = root / "src" / "build123d" / "kernel.py"
     if kernel.exists():
