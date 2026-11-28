@@ -2240,10 +2240,12 @@ class Shape(NodeMixin, Generic[TOPODS]):
         their lengths on a developable surface and handles seams, where a
         projection foreshortens on a slope.
 
-        Limits: the surface normal at each point is found by a ray from the
-        path toward the shape's centre, so the shape's centre must lie behind
-        the surface along the whole path, and a face placed at a sharp corner
-        of the target projects poorly.
+        Where the path lies on the shape the surface normal is taken from the
+        shape's faces there. Where it does not, the normal is found by a ray
+        from the path toward the shape's centre, so the centre must then lie
+        behind the surface along the path.
+
+        Limits: a face placed at a sharp corner of the target projects poorly.
 
         .. image:: /reference/assets/api/projectText.png
 
@@ -2269,6 +2271,7 @@ class Shape(NodeMixin, Generic[TOPODS]):
             faces = faces.faces()
 
         first_face_min_x = faces[0].bounding_box().min.X
+        target_faces = self.faces()
 
         logger.debug("projecting %d face(s)", len(faces))
 
@@ -2285,10 +2288,25 @@ class Shape(NodeMixin, Generic[TOPODS]):
                 relative_position_on_wire %= 1.0
             path_position = path.position_at(relative_position_on_wire)
             path_tangent = path.tangent_at(relative_position_on_wire)
-            projection_axis = Axis(path_position, shape_center - path_position)
-            surface_point, surface_normal = self.find_intersection_points(
-                projection_axis
-            )[0]
+            # Where the path lies on the shape the surface there says which
+            # way is out: the faces the point is on, two of them along an edge
+            # they share. Off the shape, a ray toward its centre finds the
+            # surface beneath the path
+            surface_point = path_position
+            surface_normal = sum(
+                (
+                    target_face.normal_at(path_position)
+                    for target_face in target_faces
+                    if target_face.distance_to(path_position) < TOLERANCE
+                ),
+                Vector(),
+            )
+            if surface_normal.length < TOLERANCE:
+                projection_axis = Axis(path_position, shape_center - path_position)
+                surface_point, surface_normal = self.find_intersection_points(
+                    projection_axis
+                )[0]
+            surface_normal = surface_normal.normalized()
             # Stand the face clear of the surface before projecting it back. A
             # face that touches the target leaves it to rounding whether the
             # surface beneath it is in front of the face or behind, and so

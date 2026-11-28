@@ -59,9 +59,12 @@ Notes
   along it and z along the surface normal. An edge taken from the part may run
   the other way, which stands the letters on their heads; ``reversed()`` turns
   it round.
-* ``project_faces`` finds the surface normal by a ray toward the shape's
-  centre, so the centre must lie behind the surface along the whole path,
-  and a letter placed at a sharp corner projects poorly.
+* ``project_faces`` takes the surface normal from the faces the path lies
+  on, so the path can run anywhere on the part: round a bore, or along the
+  edge two faces share. For a path that is not on the part it finds the
+  normal by a ray toward the shape's centre instead, and the centre must
+  then lie behind the surface along the path. A letter placed at a sharp
+  corner projects poorly.
 * The :ref:`bicycle tire <examples-bicycle_tire>` wraps a tread onto one
   face; the :ref:`bracelet <examples-bracelet>` projects a label over several.
 
