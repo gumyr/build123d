@@ -563,6 +563,36 @@ class AlgebraTests(unittest.TestCase):
         self.assertTrue(isinstance(l2, Curve))
         self.assertEqual(len(l2.edges()), 2)
 
+    def test_curve_plus_overlapping(self):
+        # Curves that lie on one another connect at the end they share; they
+        # are merged all the same, the overlap counted once
+        line = Line((0, 0), (4, 0))
+        for name, other in (
+            ("shares the end", Line((2, 0), (4, 0))),
+            ("shares the start", Line((0, 0), (2, 0))),
+            ("identical", Line((0, 0), (4, 0))),
+        ):
+            with self.subTest(name):
+                for merged in (line + other, other + line, Curve() + [line, other]):
+                    self.assertIsInstance(merged, Edge)
+                    self.assertAlmostEqual(merged.length, 4, 5)
+        # running the other way the overlap is still counted once
+        back = Line((4, 0), (2, 0))
+        for merged in (line + back, back + line):
+            self.assertAlmostEqual(sum(edge.length for edge in merged.edges()), 4, 5)
+        half = CenterArc((0, 0), 3, 0, 180)
+        merged = half + CenterArc((0, 0), 3, 0, 90)
+        self.assertEqual(len(merged.edges()), 1)
+        self.assertAlmostEqual(merged.length, 3 * math.pi, 5)
+        # an edge lying on one edge of a wire leaves the wire as it was
+        path = Polyline((0, 0), (4, 0), (4, 4))
+        merged = path + Line((2, 0), (4, 0))
+        self.assertEqual(len(merged.edges()), 2)
+        self.assertAlmostEqual(sum(edge.length for edge in merged.edges()), 8, 5)
+        # curves that leave a point the same way and part are both kept
+        fork = line + TangentArc((0, 0), (2, 1), tangent=(1, 0))
+        self.assertEqual(len(fork.edges()), 2)
+
     def test_curve_plus_nothing(self):
         e1 = Edge.make_line((0, 1), (1, 1))
         l = e1 + Curve()

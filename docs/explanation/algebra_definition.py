@@ -64,8 +64,7 @@ def equal(first, second) -> bool:
     """The same point set, to tolerance.
 
     Solids and faces are compared by measure and extent. Curves are compared
-    point by point, because adding curves that overlap can leave coincident
-    edges in the result, which hold the same points with a greater length."""
+    point by point."""
     if not first and not second:
         return True
     if bool(first) != bool(second):
@@ -130,11 +129,11 @@ for dimension, (a, b, c, zero) in samples.items():
 apart = Box(1, 1, 1) + Pos(5, 0, 0) * Box(1, 1, 1)
 assert apart._dim == 3
 
-# adding curves that overlap and share an end keeps both, as a wire that
-# doubles back: the same points, counted twice in the length
-doubled = Line((0, 0), (4, 0)) + Line((2, 0), (4, 0))
-assert equal(doubled, Line((0, 0), (4, 0)))
-assert abs(sum(edge.length for edge in doubled.edges()) - 6) < 1e-6
+# adding curves that lie on one another merges them: the overlap is counted
+# once in the length, as it is in the area of two sketches
+merged = Line((0, 0), (4, 0)) + Line((2, 0), (4, 0))
+assert equal(merged, Line((0, 0), (4, 0)))
+assert abs(merged.length - 4) < 1e-6
 
 # what shapes that only touch have in common: nothing in 3D, and the
 # contact one dimension down in 2D and 1D
