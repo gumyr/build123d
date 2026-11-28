@@ -42,6 +42,7 @@ import OCP.TopAbs as ta
 import requests
 from anytree import PreOrderIter
 from OCP.APIHeaderSection import APIHeaderSection_MakeHeader
+from OCP.BinTools import BinTools_FormatVersion
 from OCP.BRepMesh import BRepMesh_IncrementalMesh
 from OCP.IFSelect import IFSelect_ReturnStatus
 from OCP.IGESControl import IGESControl_Controller
@@ -62,6 +63,7 @@ from OCP.TDataStd import TDataStd_Name
 from OCP.TDF import TDF_Label
 from OCP.TDocStd import TDocStd_Document
 from OCP.TopExp import TopExp_Explorer
+from OCP.TopTools import TopTools_FormatVersion
 from OCP.XCAFApp import XCAFApp_Application
 from OCP.XCAFDoc import XCAFDoc_ColorType, XCAFDoc_DocumentTool, XCAFDoc_ShapeTool
 from OCP.XSControl import XSControl_WorkSession
@@ -71,7 +73,12 @@ from threejs_materials import PbrProperties, inject_materials
 from build123d.build_constants import UNITS_PER_METER
 from build123d.build_enums import PrecisionMode, Unit
 from build123d.geometry import Location
-from build123d.kernel import BRepTools, STEPCAFControl_Writer, StlAPI_Writer
+from build123d.kernel import (
+    BinTools,
+    BRepTools,
+    STEPCAFControl_Writer,
+    StlAPI_Writer,
+)
 from build123d.topology import Compound, Curve, Part, Shape, Sketch
 
 
@@ -101,15 +108,14 @@ def _create_xde(
     Returns:
         TDocStd_Document: XDE document
     """
-    # Create the XCAF document
+    # Create and initialize the XCAF document. It is built directly, as the
+    # importers build theirs, and never opened in the XCAF application:
+    # InitDocument is all the writers need, and a document that was never
+    # opened leaves nothing behind to close (#1522). NewDocument would open a
+    # document in the application and hand it back, which leaks one open
+    # document per export unless every exporter closes it afterwards.
     doc = TDocStd_Document(TCollection_ExtendedString("XmlOcaf"))
-
-    # Initialize the XCAF application
-    application = XCAFApp_Application.GetApplication_s()
-
-    # Create and initialize a new document
-    application.NewDocument(TCollection_ExtendedString("MDTV-XCAF"), doc)
-    application.InitDocument(doc)
+    XCAFApp_Application.GetApplication_s().InitDocument(doc)
 
     XCAFDoc_DocumentTool.SetLengthUnit_s(doc, 1 / UNITS_PER_METER[unit])
 
@@ -274,21 +280,53 @@ def _nothing_to_export(shape: Shape) -> None:
 def export_brep(
     to_export: Shape,
     file_path: PathLike | str | bytes | BytesIO | BinaryIO,
+    binary: bool = False,
+    version: int | None = None,
+    triangulation: bool = True,
 ) -> bool:
     """Export this shape to a BREP file
+
+    Older OCCT versions can't read newer BREP format versions; ``version=1`` with
+    ``triangulation=False`` writes a file that any OCCT version can read.
 
     Args:
         to_export (Shape): object or assembly
         file_path: Union[PathLike, str, bytes, BytesIO]: brep file path or memory buffer
+        binary (bool, optional): write the binary BREP format instead of text.
+            Defaults to False.
+        version (int, optional): BREP format version, 1 to 3 for text and 1 to 4
+            for binary. Defaults to None, the latest version.
+        triangulation (bool, optional): include the shape's triangulation.
+            Defaults to True.
+
+    Raises:
+        ValueError: unsupported format version
 
     Returns:
         bool: write status
     """
     _nothing_to_export(to_export)
     if isinstance(file_path, (PathLike | str | bytes)):
-        return BRepTools.Write_s(to_export.wrapped, fsdecode(file_path))
-    # without a path Write_s returns the BREP text; the caller's stream is binary
-    cast(BytesIO, file_path).write(BRepTools.Write_s(to_export.wrapped).encode())
+        file_path = fsdecode(file_path)
+
+    writer, versions = (
+        (BinTools, BinTools_FormatVersion)
+        if binary
+        else (BRepTools, TopTools_FormatVersion)
+    )
+    suffix = "CURRENT" if version is None else f"VERSION_{version}"
+    format_version = versions.__members__.get(f"{versions.__name__}_{suffix}")
+    if format_version is None:
+        kind = "binary" if binary else "text"
+        raise ValueError(f"Unsupported {kind} BREP version {version}")
+    if isinstance(file_path, str):
+        return writer.Write_s(
+            to_export.wrapped, file_path, triangulation, False, format_version
+        )
+    # without a path Write_s returns the BREP, text as str and binary as
+    # bytes; the caller's stream is binary
+    data = writer.Write_s(to_export.wrapped, triangulation, False, format_version)
+    cast(BytesIO, file_path).write(data if binary else data.encode())
     return True
 
 

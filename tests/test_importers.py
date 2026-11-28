@@ -1,4 +1,6 @@
 from io import BytesIO, StringIO
+import ctypes
+from math import pi, sqrt
 import os
 from os import fsencode, fsdecode
 import unittest
@@ -7,9 +9,11 @@ import tempfile
 import zipfile
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Callable
 from unittest.mock import MagicMock, patch
 
 import pytest
+from OCP.BRepMesh import BRepMesh_IncrementalMesh
 from OCP.TopoDS import TopoDS_Edge
 
 from build123d import (
@@ -36,6 +40,34 @@ from build123d.build_constants import UNITS_PER_METER
 from build123d.build_enums import Align, GeomType, Unit
 
 
+def download(url: str) -> bytes:
+    """Return the content at url."""
+    request = urllib.request.Request(
+        url, headers={"User-Agent": "build123d test suite"}
+    )
+    with urllib.request.urlopen(request) as response:
+        return response.read()
+
+
+def fetch_once(destination: Path, fetch: Callable[[], bytes]) -> Path:
+    """Store the result of fetch() at destination unless it is already there.
+
+    Parallel test workers may call this for the same destination at the same time,
+    so the content is written to a unique temporary file beside it and moved into
+    place atomically: a reader only ever sees a complete file.
+    """
+    if not destination.exists():
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        data = fetch()
+        handle, temp_name = tempfile.mkstemp(
+            dir=destination.parent, prefix=f".{destination.name}."
+        )
+        with os.fdopen(handle, "wb") as file:
+            file.write(data)
+        os.replace(temp_name, destination)
+    return destination
+
+
 class ImportSVG(unittest.TestCase):
     def test_import_svg_as_buildline_code(self):
         # Create svg file
@@ -46,10 +78,12 @@ class ImportSVG(unittest.TestCase):
             l4 = EllipticalStartArc(l3 @ 1, (-1, 0), 0.5, 1, 180, start_angle=0)
         svg = ExportSVG()
         svg.add_shape(test_obj.wires()[0], "")
-        svg.write("test.svg")
+        svg.write(self.tmp_path / "test.svg")
 
         # Read the svg as code
-        buildline_code, builder_name = import_svg_as_buildline_code("test.svg")
+        buildline_code, builder_name = import_svg_as_buildline_code(
+            self.tmp_path / "test.svg"
+        )
         # Execute it and convert to Edges
         ex_locals = {}
         exec(buildline_code, None, ex_locals)
@@ -64,7 +98,6 @@ class ImportSVG(unittest.TestCase):
         self.assertEqual(
             sum(e.geom_type == GeomType.ELLIPSE for e in test_obj.edges()), 1
         )
-        os.remove("test.svg")
 
     def test_import_svg_as_buildline_code_invalid_name(self):
         # Create svg file
@@ -75,13 +108,40 @@ class ImportSVG(unittest.TestCase):
             l4 = Line(l3 @ 1, l1 @ 0)
         svg = ExportSVG()
         svg.add_shape(test_obj.wires()[0], "")
-        svg.write("test!.svg")
+        svg.write(self.tmp_path / "test!.svg")
 
         # Read the svg as code
-        buildline_code, builder_name = import_svg_as_buildline_code("test!.svg")
-        os.remove("test!.svg")
+        buildline_code, builder_name = import_svg_as_buildline_code(
+            self.tmp_path / "test!.svg"
+        )
 
         self.assertEqual(builder_name, "builder")
+
+    def test_import_svg_as_buildline_code_preserves_circular_arc_sweep(self):
+        """SVG's large-arc and sweep flags select one of four circular arcs."""
+        radius_component = 10 / sqrt(2)
+        for large, sweep, middle in (
+            (0, 0, 10 - radius_component),
+            (0, 1, radius_component),
+            (1, 0, -radius_component),
+            (1, 1, 10 + radius_component),
+        ):
+            with self.subTest(large=large, sweep=sweep):
+                svg = self.tmp_path / "arc.svg"
+                svg.write_text(
+                    '<svg xmlns="http://www.w3.org/2000/svg">'
+                    f'<path d="M 10 0 A 10 10 0 {large} {sweep} 0 10"/>'
+                    "</svg>",
+                    encoding="utf-8",
+                )
+                code, name = import_svg_as_buildline_code(svg)
+                namespace = {}
+                exec(code, namespace)
+                (arc,) = namespace[name].edges()
+                self.assertAlmostEqual(arc.length, (1 + 2 * large) * 5 * pi)
+                self.assertLess(
+                    (arc.position_at(0.5) - Vector(middle, middle, 0)).length, 1e-7
+                )
 
     def test_import_svg(self):
         svg_file = Path(__file__).parent / "../tests/svg_import_test.svg"
@@ -150,6 +210,67 @@ class ImportBREP(unittest.TestCase):
         with self.assertRaises(ValueError):
             import_brep("test.brep")
 
+    def test_bad_stream(self):
+        for binary in (False, True):
+            with self.subTest(binary=binary):
+                with self.assertRaises(ValueError):
+                    import_brep(BytesIO(b"not a brep"), binary=binary)
+        # The kernel complains about the garbage on the C++ stdout, which
+        # pytest only captures if it is flushed before the test ends;
+        # otherwise the lines leak out after the run.
+        c_runtime = ctypes.cdll.msvcrt if os.name == "nt" else ctypes.CDLL(None)
+        c_runtime.fflush(None)
+
+    def test_stream_round_trip(self):
+        box = Solid.make_box(1, 2, 3)
+        for binary, versions in ((False, (None, 1, 2, 3)), (True, (None, 1, 2, 3, 4))):
+            for version in versions:
+                with self.subTest(binary=binary, version=version):
+                    buffer = BytesIO()
+                    export_brep(box, buffer, binary=binary, version=version)
+                    buffer.seek(0)
+                    imported = import_brep(buffer, binary=binary)
+                    self.assertAlmostEqual(imported.volume, 6, 5)
+
+    def test_binary_file_round_trip(self):
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            brep_file = os.path.join(tmp_dir, "test.bbrep")
+            export_brep(Solid.make_box(1, 2, 3), brep_file, binary=True)
+            self.assertAlmostEqual(import_brep(brep_file, binary=True).volume, 6, 5)
+            with open(brep_file, "rb") as file:
+                self.assertAlmostEqual(import_brep(file, binary=True).volume, 6, 5)
+
+    def test_version(self):
+        for binary, header in (
+            (False, b"\nCASCADE Topology V1,"),
+            (True, b"\nOpen CASCADE Topology V1 "),
+        ):
+            with self.subTest(binary=binary):
+                buffer = BytesIO()
+                export_brep(Solid.make_box(1, 1, 1), buffer, binary=binary, version=1)
+                self.assertIn(header, buffer.getvalue()[:50])
+
+    def test_unsupported_version(self):
+        for binary, version in ((False, 4), (True, 5), (False, 0)):
+            with self.subTest(binary=binary, version=version):
+                with self.assertRaises(ValueError):
+                    export_brep(
+                        Solid.make_box(1, 1, 1),
+                        BytesIO(),
+                        binary=binary,
+                        version=version,
+                    )
+
+    def test_triangulation(self):
+        sphere = Solid.make_sphere(1)
+        BRepMesh_IncrementalMesh(sphere.wrapped, 0.01)
+        sizes = {}
+        for triangulation in (True, False):
+            buffer = BytesIO()
+            export_brep(sphere, buffer, triangulation=triangulation)
+            sizes[triangulation] = len(buffer.getvalue())
+        self.assertGreater(sizes[True], 10 * sizes[False])
+
 
 class ImportSTEP(unittest.TestCase):
     @classmethod
@@ -161,20 +282,18 @@ class ImportSTEP(unittest.TestCase):
         connection, or starting a server.
         """
         url = "https://raw.githubusercontent.com/tpaviot/pythonocc-demos/master/assets/models/as1-oc-214.stp"
-        temp_dir = tempfile.gettempdir()
-        file_path = os.path.join(temp_dir, "as1-oc-214.stp")
-        if not os.path.exists(file_path):
-            urllib.request.urlretrieve(url, file_path)
-        cls.large_step_file_path = file_path
+        cls.large_step_file_path = fetch_once(
+            Path(tempfile.gettempdir()) / "as1-oc-214.stp", lambda: download(url)
+        )
 
     def test_single_object(self):
-        export_step(Solid.make_box(1, 1, 1), "test.step")
-        box = import_step("test.step")
+        export_step(Solid.make_box(1, 1, 1), self.tmp_path / "test.step")
+        box = import_step(self.tmp_path / "test.step")
         self.assertTrue(isinstance(box, Solid))
 
     def test_move_single_object(self):
-        export_step(Solid.make_box(1, 1, 1), "test.step")
-        box = import_step("test.step")
+        export_step(Solid.make_box(1, 1, 1), self.tmp_path / "test.step")
+        box = import_step(self.tmp_path / "test.step")
         box_moved = Pos(X=1) * box
         self.assertEqual(tuple(box_moved.location.position), (1, 0, 0))
 
@@ -182,8 +301,8 @@ class ImportSTEP(unittest.TestCase):
         box_to_export = Solid.make_box(1, 1, 1)
         box_to_export.label = "box"
         box_to_export.color = Color("blue")
-        export_step(box_to_export, "test.step")
-        imported_box = import_step("test.step")
+        export_step(box_to_export, self.tmp_path / "test.step")
+        imported_box = import_step(self.tmp_path / "test.step")
         self.assertTrue(isinstance(imported_box, Solid))
         self.assertEqual(imported_box.label, "box")
         self.assertEqual(tuple(imported_box.color), (0, 0, 1, 1))
@@ -198,9 +317,9 @@ class ImportSTEP(unittest.TestCase):
         assembly = Compound(children=[a, b])
         assembly.label = "assembly"
         assembly.color = Color("green")
-        export_step(assembly, "test.step")
+        export_step(assembly, self.tmp_path / "test.step")
 
-        imported_assembly = import_step("test.step")
+        imported_assembly = import_step(self.tmp_path / "test.step")
         self.assertTrue(isinstance(imported_assembly, Compound))
         self.assertTrue(isinstance(imported_assembly.children[0], Solid))
         self.assertTrue(isinstance(imported_assembly.children[1], Solid))
@@ -218,17 +337,16 @@ class ImportSTEP(unittest.TestCase):
 
     def test_unnamed_component(self):
         file_name = "nist_ctc_02_asme1_ap242-e2.stp"
-        temp_dir = tempfile.gettempdir()
-        file_path = os.path.join(temp_dir, "NIST-PMI-STEP-Files", file_name)
-        if not os.path.exists(file_path):
-            request = urllib.request.Request(
-                "https://www.nist.gov/system/files/documents/noindex/2024/06/19/NIST-PMI-STEP-Files.zip",
-                headers={"User-Agent": "build123d test suite"},
-            )
-            with urllib.request.urlopen(request) as response:
-                with zipfile.ZipFile(BytesIO(response.read())) as archive:
-                    archive.extract(f"NIST-PMI-STEP-Files/{file_name}", temp_dir)
+        url = "https://www.nist.gov/system/files/documents/noindex/2024/06/19/NIST-PMI-STEP-Files.zip"
 
+        def fetch_from_archive() -> bytes:
+            with zipfile.ZipFile(BytesIO(download(url))) as archive:
+                return archive.read(f"NIST-PMI-STEP-Files/{file_name}")
+
+        file_path = fetch_once(
+            Path(tempfile.gettempdir()) / "NIST-PMI-STEP-Files" / file_name,
+            fetch_from_archive,
+        )
         imported = import_step(file_path)
 
         self.assertIsInstance(imported, Compound)
@@ -249,9 +367,8 @@ class ImportSTEP(unittest.TestCase):
         root = Compound(children=[sub])
         root.label = "assembly"
         root.color = Color(0, 1, 0)
-        export_step(root, "test.step")
-        imported = import_step("test.step")
-        os.remove("test.step")
+        export_step(root, self.tmp_path / "test.step")
+        imported = import_step(self.tmp_path / "test.step")
 
         self.assertTrue(isinstance(imported, Compound))
         self.assertEqual(imported.label, "assembly")
@@ -262,6 +379,29 @@ class ImportSTEP(unittest.TestCase):
         by_label = {c.label: c for c in imported.children[0].children}
         self.assertEqual(tuple(by_label["sphere"].color), (1, 0, 0, 1))
         self.assertEqual(tuple(by_label["box"].color), (0, 0, 1, 1))
+
+    def test_roundtrip_label_punctuation_preserved(self):
+        # Regression test for #1548: import_step must not rewrite printable
+        # punctuation (spaces, ".", "(", ")") in labels to underscores.
+        a = Solid.make_box(1, 1, 1)
+        a.label = "box.front (a)"
+        b = Solid.make_sphere(1)
+        b.label = "Hylle - test"
+        root = Compound(children=[a, b])
+        export_step(root, self.tmp_path / "test.step")
+        imported = import_step(self.tmp_path / "test.step")
+        self.assertEqual(
+            sorted(c.label for c in imported.children),
+            ["Hylle - test", "box.front (a)"],
+        )
+
+    def test_label_path_separator_replaced_on_import(self):
+        # a "/" separates the levels of a label path, so a label cannot hold one
+        part = Solid.make_box(1, 1, 1)
+        part.label = "left/right (a)"
+        export_step(Compound(children=[part]), self.tmp_path / "test.step")
+        imported = import_step(self.tmp_path / "test.step")
+        self.assertEqual([c.label for c in imported.children], ["left_right (a)"])
 
     def test_roundtrip_component_color_overrides_parent(self):
         c1 = Solid.make_sphere(1)
@@ -275,9 +415,8 @@ class ImportSTEP(unittest.TestCase):
         assy = Compound(children=[c1, c2])
         assy.label = "assy"
         assy.color = Color(0, 1, 0)
-        export_step(assy, "test.step")
-        imported = import_step("test.step")
-        os.remove("test.step")
+        export_step(assy, self.tmp_path / "test.step")
+        imported = import_step(self.tmp_path / "test.step")
 
         by_label = {c.label: c for c in imported.children}
         self.assertEqual(tuple(by_label["c1"].color), (1, 0, 0, 1))
@@ -296,9 +435,8 @@ class ImportSTEP(unittest.TestCase):
         assy = Compound(children=[fixed, moved])
         assy.label = "assy"
 
-        export_step(assy, "test.step")
-        imported = import_step("test.step")
-        os.remove("test.step")
+        export_step(assy, self.tmp_path / "test.step")
+        imported = import_step(self.tmp_path / "test.step")
 
         by_label = {c.label: c for c in imported.children}
         p = by_label["moved"].location.position
@@ -366,15 +504,13 @@ class ImportSTEP(unittest.TestCase):
         sub.label = "sub"
         root = Compound(children=[Pos(10, 0, 0) * sub])
         root.label = "root"
-        export_step(root, "test.step")
-        imported = import_step("test.step")
-        os.remove("test.step")
+        export_step(root, self.tmp_path / "test.step")
+        imported = import_step(self.tmp_path / "test.step")
 
         self.assertIsNone(imported.parent)
 
-        export_step(imported, "test.step")  # raised RuntimeError before
-        reimported = import_step("test.step")
-        os.remove("test.step")
+        export_step(imported, self.tmp_path / "test.step")  # raised RuntimeError before
+        reimported = import_step(self.tmp_path / "test.step")
 
         # geometry round-trips at the correct world position
         bb = reimported.bounding_box()

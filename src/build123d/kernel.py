@@ -96,8 +96,9 @@ class BinTools(_BinTools):
     memory.
 
     OCP writes a shape into a binary file-like object; nanocct returns the
-    binary BREP as ``bytes`` when no file or stream is given. Every other
-    form, a path or a stream, is OCP's own.
+    binary BREP as ``bytes`` when no file or stream is given, whatever
+    options follow the shape. A path or a stream after the shape is OCP's
+    own form.
     """
 
     # the method carries OCCT's name on purpose
@@ -106,11 +107,11 @@ class BinTools(_BinTools):
     @staticmethod
     def Write_s(shape: TopoDS_Shape, *args, **kwargs):  # type: ignore[override]
         """The binary BREP of a shape as ``bytes``, or OCP's write to a path
-        or stream when one is given."""
-        if args or kwargs:
+        or stream when one follows the shape."""
+        if args and (isinstance(args[0], str) or hasattr(args[0], "write")):
             return _BinTools.Write_s(shape, *args, **kwargs)
         stream = io.BytesIO()
-        _BinTools.Write_s(shape, stream)
+        _BinTools.Write_s(shape, stream, *args, **kwargs)
         return stream.getvalue()
 
 
@@ -119,8 +120,8 @@ class BRepTools(_BRepTools):
     memory.
 
     OCP writes a shape's text BREP into a binary file-like object; nanocct
-    returns it as ``str`` when no file or stream is given. Every other form,
-    a path or a stream, is OCP's own.
+    returns it as ``str`` when no file or stream is given, whatever options
+    follow the shape. A path or a stream after the shape is OCP's own form.
     """
 
     # the method carries OCCT's name on purpose
@@ -129,11 +130,11 @@ class BRepTools(_BRepTools):
     @staticmethod
     def Write_s(shape: TopoDS_Shape, *args, **kwargs):  # type: ignore[override]
         """The text BREP of a shape as ``str``, or OCP's write to a path or
-        stream when one is given."""
-        if args or kwargs:
+        stream when one follows the shape."""
+        if args and (isinstance(args[0], str) or hasattr(args[0], "write")):
             return _BRepTools.Write_s(shape, *args, **kwargs)
         stream = io.BytesIO()
-        _BRepTools.Write_s(shape, stream)
+        _BRepTools.Write_s(shape, stream, *args, **kwargs)
         return stream.getvalue().decode()
 
 

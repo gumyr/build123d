@@ -64,6 +64,17 @@ class TestSolid(unittest.TestCase):
         self.assertAlmostEqual(box.volume, 1, 5)
         self.assertTrue(box.is_valid)
 
+    def test_an_open_shell_is_refused(self):
+        """A shell that is not closed encloses nothing, so there is no solid
+        to make from it"""
+        box_faces = Solid.make_box(1, 1, 1).faces().sort_by(Axis.Z)
+        without_its_top = Shell(box_faces[:5])
+        self.assertFalse(without_its_top.is_manifold)
+        with self.assertRaisesRegex(ValueError, "not closed"):
+            Solid(without_its_top)
+        with self.assertRaisesRegex(ValueError, "not closed"):
+            Solid(Shell(box_faces[0]))
+
     def test_extrude(self):
         v = Edge.extrude(Vertex(1, 1, 1), (0, 0, 1))
         self.assertAlmostEqual(v.length, 1, 5)
@@ -232,31 +243,35 @@ class TestSolid(unittest.TestCase):
         area = sum(f.area for f in intersect.faces())
         self.assertAlmostEqual(area, 1, 5)
 
-    def test_make_loft(self):
-        loft = Solid.make_loft(
-            [Wire.make_rect(2, 2), Wire.make_circle(1, Plane((0, 0, 1)))]
-        )
+    def test_make_loft_is_deprecated(self):
+        """Solid.make_loft still works, as Solid.loft, but warns."""
+        sections = [Wire.make_rect(2, 2), Wire.make_circle(1, Plane((0, 0, 1)))]
+        with self.assertWarnsRegex(DeprecationWarning, "use Solid.loft"):
+            old = Solid.make_loft(sections)
+        self.assertIsInstance(old, Solid)
+        self.assertAlmostEqual(old.volume, Solid.loft(sections).volume, 5)
+
+    def test_loft(self):
+        loft = Solid.loft([Wire.make_rect(2, 2), Wire.make_circle(1, Plane((0, 0, 1)))])
         self.assertAlmostEqual(loft.volume, (4 + math.pi) / 2, 1)
 
         with self.assertRaises(ValueError):
-            Solid.make_loft([Wire.make_rect(1, 1)])
+            Solid.loft([Wire.make_rect(1, 1)])
 
-    def test_make_loft_with_vertices(self):
-        loft = Solid.make_loft(
+    def test_loft_with_vertices(self):
+        loft = Solid.loft(
             [Vertex(0, 0, -1), Wire.make_rect(1, 1.5), Vertex(0, 0, 1)], True
         )
         self.assertAlmostEqual(loft.volume, 1, 5)
 
         with self.assertRaises(ValueError):
-            Solid.make_loft(
-                [Wire.make_rect(1, 1), Vertex(0, 0, 1), Wire.make_rect(1, 1)]
-            )
+            Solid.loft([Wire.make_rect(1, 1), Vertex(0, 0, 1), Wire.make_rect(1, 1)])
 
         with self.assertRaises(ValueError):
-            Solid.make_loft([Vertex(0, 0, 1), Vertex(0, 0, 2)])
+            Solid.loft([Vertex(0, 0, 1), Vertex(0, 0, 2)])
 
         with self.assertRaises(ValueError):
-            Solid.make_loft(
+            Solid.loft(
                 [
                     Vertex(0, 0, 1),
                     Wire.make_rect(1, 1),
@@ -267,7 +282,7 @@ class TestSolid(unittest.TestCase):
 
         # two vertices, but not one at each end of the list
         with self.assertRaisesRegex(ValueError, "beginning and end of the list"):
-            Solid.make_loft([Vertex(0, 0, 1), Vertex(0, 0, 2), Wire.make_rect(1, 1)])
+            Solid.loft([Vertex(0, 0, 1), Vertex(0, 0, 2), Wire.make_rect(1, 1)])
 
     def test_extrude_until(self):
         square = Face.make_rect(1, 1)
@@ -306,6 +321,23 @@ class TestSolid(unittest.TestCase):
             [f0, f1], path, is_frenet=True, binormal=Vector(5, 0, 1)
         )
         self.assertAlmostEqual(swept.volume, 20.75, 2)
+
+    def test_sweep_refuses_a_degenerate_profile(self):
+        # The boundary of a sphere or cone face has an edge collapsed to a point,
+        # which crashes or hangs the kernel's sweep
+        path = Edge.make_circle(30, start_angle=0, end_angle=90)
+        sphere_face = Solid.make_sphere(3).faces()[0]
+        cone_face = Solid.make_cone(3, 0, 5).faces().filter_by(GeomType.CONE)[0]
+        for face in (sphere_face, cone_face):
+            with self.subTest(face.geom_type):
+                with self.assertRaisesRegex(ValueError, "degenerate edge"):
+                    Solid.sweep(face, path)
+                with self.assertRaisesRegex(ValueError, "degenerate edge"):
+                    Solid.sweep(face.outer_wire(), path)
+                with self.assertRaisesRegex(ValueError, "degenerate edge"):
+                    Solid.sweep_multi([face, Pos(0, 30, 0) * face], path)
+                with self.assertRaisesRegex(ValueError, "degenerate edge"):
+                    Solid.extrude_linear_with_rotation(face, (0, 0, 0), (0, 0, 10), 90)
 
     def test_sweep_warns_when_invalid(self):
         # The kernel reports success for a sweep that folds over itself

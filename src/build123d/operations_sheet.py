@@ -28,7 +28,7 @@ license:
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from itertools import combinations
 from math import asin, atan, cos, degrees, radians, sin, sqrt, tan
 from statistics import median
@@ -55,7 +55,10 @@ from build123d.build_sheet import BuildSheet
 from build123d.geometry import Matrix, TOLERANCE, Axis, Location, Plane, Vector
 from build123d.sheet_utils import (
     MIN_BEND_RADIUS,
+    FaceMap,
     SheetMetalParameters,
+    UnfoldedFace,
+    UnfoldOutput,
     is_positive_bend,
     bend_allowance,
     neutral_radius,
@@ -199,7 +202,7 @@ def _target_shell(context: BuildSheet | None, edges: list[Edge]) -> Shell:
     if isinstance(parent, Face):
         return Shell(parent)
     if isinstance(parent, Sketch):
-        return Shell.make_sheet(parent.faces())
+        return Shell._make_sheet(parent.faces())
     raise ValueError("edges must belong to a sheet Face, Sketch, or Shell")
 
 
@@ -245,22 +248,84 @@ def _flange_faces(
         position, angle, inside_radius, sheet_parameters.thickness, allowance
     )
     zoned, additions, replaced = _bend_zones(target, edges, gaps, setback)
-    for zone, taken in zoned:
-        if setback < TOLERANCE:
+    # the new material each flange is made of, flat: from the edge on
+    reach = allowance - setback + leg_length
+    beyond = [
+        [_orient_face(Face.extrude(zone.edge, zone.outward * reach), zone.normal)]
+        for zone, _ in zoned
+    ]
+    mitred = [False] * len(zoned)
+    if min(gaps) < 0:
+        # Flanges run past the ends of their edges can lie over each other on
+        # the blank, which is one sheet and cannot be there twice. Each gives
+        # up its share of the overlap along the miter line between them
+        for first, second in combinations(range(len(zoned)), 2):
+            if not beyond[first] or not beyond[second]:
+                continue
+            zones = (zoned[first][0], zoned[second][0])
+            overlap = [
+                piece
+                for face in beyond[first]
+                for piece in _planar_pieces(face.intersect(*beyond[second]))
+            ]
+            bisector = zones[0].outward + zones[1].outward
+            if not overlap or bisector.length < TOLERANCE:
+                continue
+            starts = [zone.edge.position_at(0) for zone in zones]
+            along = [zone.edge.tangent_at() for zone in zones]
+            crossing = along[0].cross(along[1]).dot(zones[0].normal)
+            if abs(crossing) < TOLERANCE:  # edges in line: split the overlap
+                corner = overlap[0].center()
+            else:  # the corner the two edges make, where their lines meet
+                corner = starts[0] + along[0] * (
+                    (starts[1] - starts[0]).cross(along[1]).dot(zones[0].normal)
+                    / crossing
+                )
+            across = bisector.cross(zones[0].normal)
+            middles = [zone.edge.position_at(0.5) - corner for zone in zones]
+            sides = [middle.dot(across) for middle in middles]
+            if sides[0] * sides[1] >= 0:
+                continue
+            # at an inside corner the flanges overlap whatever their gaps
+            # are, which is not what a negative gap is being asked to close
+            if abs(crossing) >= TOLERANCE and (
+                middles[1].dot(zones[0].outward) > 0
+                or middles[0].dot(zones[1].outward) > 0
+            ):
+                continue
+            for index, own in ((first, sides[0]), (second, sides[1])):
+                lost = [
+                    part
+                    for piece in overlap
+                    for part in _fold_pieces(piece, corner, across, own < 0)
+                ]
+                beyond[index] = [
+                    kept
+                    for face in beyond[index]
+                    for kept in _planar_pieces(face.cut(*lost))
+                ]
+                mitred[index] = True
+    for (zone, taken), new, cut in zip(zoned, beyond, mitred):
+        if setback < TOLERANCE and not cut:
             additions += _bend_and_leg(zone, angle, radius, leg_length)
             continue
         # the flat the bend and its wall are made from: what came out of the
         # face behind the edge, and new material from the edge on
-        beyond = Face.extrude(
-            zone.edge, zone.outward * (allowance - setback + leg_length)
+        additions += _bend_and_leg(
+            zone, angle, radius, leg_length, (taken + new, allowance)
         )
-        flat = taken + [_orient_face(beyond, zone.normal)]
-        additions += _bend_and_leg(zone, angle, radius, leg_length, (flat, allowance))
     return additions, replaced
 
 
 def _gap_pair(gaps: float | tuple[float, float]) -> tuple[float, float]:
-    """The trims at the two ends of a bend, from a scalar or a pair."""
+    """The trims at the two ends of a bend, from a scalar or a pair.
+
+    A negative trim extends the bend past the end of its edge. Whether the
+    result collides with anything is not checked here: the limit depends on
+    the angle, the reference surface and what lies beside the wall, so a
+    collision shows the way every other one does, in the thickened part or
+    when the sheet is unfolded.
+    """
     if isinstance(gaps, (int, float)):
         pair = (float(gaps), float(gaps))
     elif (
@@ -271,8 +336,6 @@ def _gap_pair(gaps: float | tuple[float, float]) -> tuple[float, float]:
         pair = (float(gaps[0]), float(gaps[1]))
     else:
         raise ValueError("gaps must be a number or a pair of numbers")
-    if min(pair) < 0:
-        raise ValueError("gaps can't be negative")
     return pair
 
 
@@ -538,23 +601,25 @@ def _apply_faces(
 
     Faces of the target in ``replaced`` are ones the operation rebuilt; they
     leave the sheet and what replaced them arrives among the additions.
+
+    The faces are sewn as they are, in both modes. The builder's ``Mode.ADD``
+    merges coplanar faces that touch, which is right for sketch material
+    arriving in pieces but not for an operation's output: two flanges folded
+    flat off adjacent walls meet at the corner, and merged they would be one
+    face with nothing left to miter. So the builder is handed the whole
+    sheet with ``Mode.REPLACE``, which sews without merging and still works
+    out which faces the operation brought in.
     """
-    if not replaced:
-        if context is not None:
-            context._add_to_context(*additions)
-            return context.sheet_local
-        faces = list(target.faces()) + additions
-    else:
-        kept = [
-            face
-            for face in target.faces()
-            if not any(face.is_same(old) for old in replaced)
-        ]
-        faces = kept + additions
-        if context is not None:
-            context._add_to_context(*faces, mode=Mode.REPLACE)
-            return context.sheet_local
-    joined = Shell.make_sheet(faces)
+    kept = [
+        face
+        for face in target.faces()
+        if not any(face.is_same(old) for old in replaced or [])
+    ]
+    faces = kept + additions
+    if context is not None:
+        context._add_to_context(*faces, mode=Mode.REPLACE)
+        return context.sheet_local
+    joined = Shell._make_sheet(faces)
     if joined._history is not None:
         joined._history.with_inputs([target.wrapped], (a.wrapped for a in additions))
     return joined
@@ -607,7 +672,16 @@ def flange(
         radius: Physical inside bend radius. Defaults to the bend radius in
             ``sheet_parameters``.
         gaps: Trim at the bend ends. A scalar applies to both ends; a tuple
-            specifies ``(edge start, edge end)``. Defaults to 0.
+            specifies ``(edge start, edge end)``. A negative value extends
+            the bend and wall past the end of the edge instead: a wall wider
+            than the edge it folds from, or walls off two edges meeting at
+            a corner that reach each other once a corner relief has cleared
+            the bends there. Flanges extended this way would lie over
+            each other on the blank at an outside corner, so each is cut
+            back to the miter line between them, the bisector of the corner,
+            and the blank has no material there twice. Those walls must stop
+            short of each other by a clearance; walls that touch are sewn
+            together and the sheet can no longer be unfolded. Defaults to 0.
         position: Where the bend sits relative to the edge. Defaults to
             ``BEND_OUTSIDE``, the whole bend past the edge.
         length_mode: Which side of the triangle the wall makes with its face
@@ -740,6 +814,8 @@ def bend(
     part on it. Whatever the blank's outline does across that strip - a taper,
     a corner round, a notch, a hole - rolls into the bend with it, so the strip
     need not be the same width at both ends and ``unfold`` gives the blank back.
+    A hole or slot lying on the line leaves it in several stretches; any one of
+    them names the fold, and the sheet folds along them all.
 
     Sizes are measured on the reference surface, as everywhere else in
     ``BuildSheet``, so the sheet is the reference surface of the part you get
@@ -829,7 +905,8 @@ def jog(
             taken for a fold line, where the material is already there.
         radius: Physical inside radius of both bends. Defaults to the bend
             radius in ``sheet_parameters``.
-        gaps: Trim at the bend ends of a jog off a free edge. Defaults to 0.
+        gaps: Trim at the bend ends of a jog off a free edge; negative
+            extends them past the edge, as for ``flange``. Defaults to 0.
         position: Where the first bend sits relative to the edge. Defaults to
             ``BEND_OUTSIDE``.
         sheet_parameters: Material and reference-surface parameters. Required
@@ -1204,7 +1281,7 @@ def miter(
             )
         )
 
-    return _publish(context, Shell.make_sheet(new_faces))
+    return _publish(context, Shell._make_sheet(new_faces))
 
 
 def _remodel_flange(face: Face, moved: dict[Vertex, Vector]) -> Face:
@@ -1659,17 +1736,23 @@ def unfold(
     sheet: Shell | None = None,
     sheet_parameters: SheetMetalParameters | None = None,
     align: Align | tuple[Align, Align] | None = Align.NONE,
-) -> Shell:
+) -> UnfoldOutput:
     """Sheet Operation: unfold
 
     Develop a sheet metal reference shell into its flat pattern on ``Plane.XY``
     - the blank the folded part is cut from.
 
+    The result unpacks as ``flat, face_map = unfold()``: the pattern, and a
+    :class:`~sheet_utils.FaceMap` that answers ``face_map[face]`` for any face
+    of the pattern with an :class:`~sheet_utils.UnfoldedFace`. A flat's entry
+    says which face of the sheet it came from; a bend's adds the angle, the
+    inside and neutral radii, the bend line through the middle of its strip
+    and whether it folds up, toward +Z, as the blank lies. That is what a
+    press brake needs that the outline alone does not say.
+
     Each bend is developed at its neutral radius, derived from the thickness,
-    K-factor and reference surface. :meth:`~topology.Shell.unfold` defaults to
-    the geometric radius of each bend when given no parameters, which produces
-    a pattern that will not fold back to the requested part; this operation
-    requires the parameters instead, taking them from an enclosing
+    K-factor and reference surface. The parameters are required, as they are
+    by :meth:`~topology.Shell.unfold`, and are taken from an enclosing
     ``BuildSheet`` when there is one.
 
     The pattern is always built on ``Plane.XY``; ``align`` places it within
@@ -1692,7 +1775,7 @@ def unfold(
         ValueError: sheet_parameters is supplied by the active BuildSheet
 
     Returns:
-        Shell: the flat pattern
+        UnfoldOutput: the flat pattern and the record of its faces
     """
     context: BuildSheet | None = BuildSheet._get_context("unfold")
     validate_inputs(context, "unfold", [sheet] if sheet is not None else None)
@@ -1706,8 +1789,21 @@ def unfold(
     if not sheet.faces():
         raise ValueError("Can't unfold an empty sheet Shell")
 
-    flat = sheet.unfold(_resolve_sheet_parameters(context, sheet_parameters))
-    return flat.moved(Location(flat.bounding_box().to_align_offset(align)))
+    flat, face_map = sheet.unfold(_resolve_sheet_parameters(context, sheet_parameters))
+    offset = Location(flat.bounding_box().to_align_offset(align))
+    # a move keeps the faces' kernel shapes, so the keys still answer for the
+    # moved pattern; only the bend lines have to follow it
+    aligned: FaceMap[UnfoldedFace] = FaceMap(
+        {
+            key: (
+                replace(record, bend_line=record.bend_line.moved(offset))
+                if record.bend_line is not None
+                else record
+            )
+            for key, record in face_map.items()
+        }
+    )
+    return UnfoldOutput(flat.moved(offset), aligned)
 
 
 def sheet_shells(
@@ -1875,6 +1971,7 @@ def corner_relief(
     relief_type: Literal[ReliefType.ROUND] = ReliefType.ROUND,
     *,
     radius: float,
+    offset: float = 0,
     sheet_parameters: SheetMetalParameters | None = None,
 ) -> Shell: ...
 
@@ -1885,6 +1982,7 @@ def corner_relief(
     relief_type: Literal[ReliefType.SQUARE],
     *,
     size: float,
+    offset: float = 0,
     sheet_parameters: SheetMetalParameters | None = None,
 ) -> Shell: ...
 
@@ -1896,6 +1994,7 @@ def corner_relief(
     *,
     length: float,
     width: float,
+    offset: float = 0,
     sheet_parameters: SheetMetalParameters | None = None,
 ) -> Shell: ...
 
@@ -1919,6 +2018,7 @@ def corner_relief(
     length: float | None = None,
     width: float | None = None,
     depth: float | None = None,
+    offset: float = 0,
     sheet_parameters: SheetMetalParameters | None = None,
 ) -> Shell:
     """Cut corner relief where two bends meet.
@@ -1935,10 +2035,22 @@ def corner_relief(
     * ``CONSTANT_WIDTH`` requires ``depth``. Its width is measured from the
       part - it is the gap the flanges already leave - so that the separation
       carries on unchanged through the relief. It is only defined where the two
-      flange edges are parallel.
+      flange edges are parallel and apart. Where flanges closed over the
+      corner with a negative ``gaps`` cross the line of the relief, what it
+      cuts free of them is dropped, as it would fall from the blank.
 
     The first three are cut in the flat pattern and keep their shape on the
-    developed blank. ``CONSTANT_WIDTH`` is defined by the formed part instead.
+    developed blank: one wide enough to pass through a bend carries on into
+    the flange beyond it, as it would on the blank. ``CONSTANT_WIDTH`` is
+    defined by the formed part instead.
+
+    Those three are centred on the corner. ``offset`` moves the centre along
+    the corner's miter line, the bisector of the two bends, by a distance
+    measured on the blank: outward, between the flanges, when positive and
+    into the base when negative. That places a narrow relief anywhere along
+    the cut between two flanges closed over the corner with a negative
+    ``gaps``. A relief moved clear of the corner leaves the corner vertex
+    where it is.
 
     Args:
         vertices: Corner vertex or vertices to relieve.
@@ -1949,6 +2061,10 @@ def corner_relief(
         width: Slot width for ``OBROUND``.
         depth: Distance the relief reaches into the sheet for
             ``CONSTANT_WIDTH``.
+        offset: Distance on the blank from the corner to the centre of a
+            ``ROUND``, ``SQUARE`` or ``OBROUND`` relief, along the miter line.
+            Positive is outward, between the flanges. Defaults to 0, centred
+            on the corner.
         sheet_parameters: Material and reference-surface parameters. Required
             in Algebra mode and supplied by ``BuildSheet`` in Builder mode - a
             relief is laid out on the blank, so its shape depends on where the
@@ -1995,6 +2111,13 @@ def corner_relief(
 
     values = {name: measurement(name) for name in required}
     _reject_unwanted_relief_keywords(relief_type, supplied, required)
+    if not isinstance(offset, (int, float)):
+        raise ValueError("offset must be a number")
+    if offset != 0 and relief_type is ReliefType.CONSTANT_WIDTH:
+        raise ValueError(
+            f"{relief_type} does not accept offset - it carries the gap between "
+            "the flanges through the corner, so there is no centre to move"
+        )
 
     profile: Face | None = None
     reach = 0.0
@@ -2015,7 +2138,7 @@ def corner_relief(
     )
     for vertex in vertex_list:
         target = _cut_corner_relief(
-            target, vertex, relief_type, profile, reach, parameters
+            target, vertex, relief_type, profile, reach, parameters, offset
         )
     return _publish(context, target)
 
@@ -2027,6 +2150,7 @@ def _cut_corner_relief(
     profile: Face | None,
     depth: float,
     parameters: SheetMetalParameters,
+    offset: float = 0.0,
 ) -> Shell:
     """Cut one corner, by whichever route the relief type is defined in."""
     corner = Vector(vertex)
@@ -2043,13 +2167,29 @@ def _cut_corner_relief(
     if relief_type is ReliefType.CONSTANT_WIDTH:
         cutter = _constant_width_cutter(shell, at, depth)
         cut = shell.cut(cutter)
-        result = cut if isinstance(cut, Shell) else Shell(_faces_of(cut))
+        if isinstance(cut, Shell):
+            result = cut
+        else:
+            # Flanges closed over the corner with a negative gap cross the
+            # line of the relief, and the slot cuts free what lies beyond it.
+            # That falls out of the blank as it is cut, so only the piece
+            # the base is part of is kept
+            far = max(base.vertices(), key=lambda v: (Vector(v) - corner).length)
+            result = min(cut.shells(), key=lambda piece: piece.distance_to(far))
     elif profile is not None:
-        result = _replace_relief_faces(shell, _trim_faces(at.frames, profile))
+        if offset:
+            # the corner's flat axes are the miter line turned 45 degrees each
+            # way, whatever angle the corner makes, so the miter is always
+            # their diagonal and a step along it is the same in x and y
+            step = offset / sqrt(2)
+            profile = profile.translate((step, step, 0))
+        result = _replace_relief_faces(
+            shell, _trim_faces(at.frames + at.flanges, profile)
+        )
     else:
         raise ValueError(f"no profile built for {relief_type}")
 
-    _check_corner_detached(shell, result, corner)
+    _check_corner_detached(shell, result, corner, offset == 0)
     return result
 
 
@@ -2224,15 +2364,19 @@ def _affine_frame(
     origin: Vector,
     axes: tuple[Vector, Vector],
     scales: tuple[float, float] = (1.0, 1.0),
+    origin_at: tuple[float, float] = (0.0, 0.0),
 ) -> UVFrame:
     """The flat frame of a planar or cylindrical face whose flat point (x, y)
-    lies at ``origin + axes[0] * x + axes[1] * y``, as far as the face is flat.
+    lies at ``origin + axes[0] * (x - origin_at[0]) + axes[1] * (y - origin_at[1])``,
+    as far as the face is flat.
 
     Both surfaces develop affinely: a flat direction's rate of change of a
     parameter is its component along that parameter's derivative over the
     derivative's squared length, the same everywhere on the face. A flat axis
     that runs into a bend is measured on the blank, so it is scaled by the
-    surface radius over the neutral one.
+    surface radius over the neutral one. ``origin_at`` is where ``origin``
+    sits on the blank, for a face that starts some way from the flat origin,
+    such as the flange past a bend.
     """
     u0, v0 = face.param_at_point(origin, normalize=False)
     d_u = face.derivative_at(u0, v0, 1, 0, normalize=False)
@@ -2242,6 +2386,8 @@ def _affine_frame(
         (axis.dot(d_u) * scale, axis.dot(d_v) * scale)
         for axis, scale in zip(axes, scales)
     ]
+    u0 -= rates[0][0] * origin_at[0] + rates[1][0] * origin_at[1]
+    v0 -= rates[0][1] * origin_at[0] + rates[1][1] * origin_at[1]
     return UVFrame(
         face,
         Matrix(
@@ -2256,14 +2402,23 @@ def _affine_frame(
 
 def _corner_frames(
     shell: Shell, base: Face, corner: Vector, parameters: SheetMetalParameters
-) -> tuple[list[UVFrame], list[Vector], bool]:
+) -> tuple[list[UVFrame], list[UVFrame], list[Vector], bool]:
     """Flat frames for the faces meeting at one corner of a planar face.
 
-    All three share one flat coordinate system with its origin at ``corner``:
-    ``x`` measures past the tangent line of one bend and ``y`` past the other.
-    Returns the base's frame followed by the two bends', the 3D directions of
-    the two flat axes, and whether the sheet wraps around the corner rather
-    than stopping at it.
+    All share one flat coordinate system, that of the blank, with its origin
+    at ``corner``. Its axes are square to each other and lie either side of
+    the corner's miter line, the bisector of the two bends, which is the
+    diagonal ``x = y``. At a square corner ``x`` runs straight into one bend
+    and ``y`` into the other; at any other corner each leans toward the
+    miter by the same amount, so a profile keeps its shape and stays
+    symmetric about the miter.
+
+    Returns the base's frame followed by the two bends', then the frames of
+    the flanges past the bends - each starting where its bend's blank width
+    ends, so a relief wide enough to pass through a bend carries on into the
+    flat beyond it as it would on the blank - the 3D directions into the two
+    bends, and whether the sheet wraps around the corner rather than
+    stopping at it.
     """
     # The two bends whose tangent lines cross at this corner. They are found
     # by line rather than by adjacency, because a flange gap pulls a bend back
@@ -2290,22 +2445,89 @@ def _corner_frames(
         )
 
     # each bend unrolls perpendicular to its own tangent line, away from the
-    # base: x unrolls the first bend and y the second
-    axis_dir = [_fold_outward(base, edge) for edge, _ in touching]
-    frames = [_affine_frame(base, corner, (axis_dir[0], axis_dir[1]))]
-    for index, (_, cylinder) in enumerate(touching):
+    # base. The flat axes are the miter line turned 45 degrees each way, which
+    # at a square corner are those two directions themselves
+    axis_dir = [_fold_outward(base, edge).normalized() for edge, _ in touching]
+    bisector = (axis_dir[0] + axis_dir[1]).normalized()
+    square = (axis_dir[0] - axis_dir[1]).normalized()
+    flat_axes = ((bisector + square) / sqrt(2), (bisector - square) / sqrt(2))
+    frames = [_affine_frame(base, corner, flat_axes)]
+    flanges = []
+    for (edge, cylinder), outward in zip(touching, axis_dir):
         # measured on the neutral axis, so the flat coordinates are those of
-        # the blank rather than of the reference surface
+        # the blank rather than of the reference surface: what a flat axis
+        # has across the fold line shrinks onto the bend, and what it has
+        # along the line does not
         radius = cylinder.radius
         if radius is None:
             raise ValueError("relief expects a cylindrical bend face")
         rolling = neutral_radius(radius, parameters, is_positive_bend(cylinder.wrapped))
-        scale = radius / rolling
-        scales = (scale, 1.0) if index == 0 else (1.0, scale)
-        frames.append(
-            _affine_frame(cylinder, corner, (axis_dir[0], axis_dir[1]), scales)
+        along = edge.tangent_at()
+        shrink = radius / rolling
+        on_bend = (
+            along * flat_axes[0].dot(along)
+            + outward * flat_axes[0].dot(outward) * shrink,
+            along * flat_axes[1].dot(along)
+            + outward * flat_axes[1].dot(outward) * shrink,
         )
-    return frames, axis_dir, _corner_is_concave(base, corner, axis_dir)
+        frames.append(_affine_frame(cylinder, corner, on_bend))
+        flange_frame = _flange_frame(
+            shell, base, edge, cylinder, corner, outward, flat_axes, rolling
+        )
+        if flange_frame is not None:
+            flanges.append(flange_frame)
+    return frames, flanges, axis_dir, _corner_is_concave(base, corner, axis_dir)
+
+
+def _flange_frame(
+    shell: Shell,
+    base: Face,
+    fold: Edge,
+    cylinder: Face,
+    corner: Vector,
+    outward: Vector,
+    flat_axes: tuple[Vector, Vector],
+    rolling: float,
+) -> UVFrame | None:
+    """The flat frame of the flange past a bend, in the corner's coordinates.
+
+    On the blank the flange starts one bend width - the neutral radius times
+    the bend angle - past the fold line, so its frame places the corner's
+    image on its own fold line that far across the fold, along ``outward``.
+    Past it, what a flat axis has across the fold line runs into the flange
+    and what it has along the line runs along it. None where nothing planar
+    follows the bend.
+    """
+    along = fold.tangent_at()
+    far = None
+    for candidate in cylinder.edges():
+        if candidate.geom_type != GeomType.LINE:
+            continue
+        if abs(candidate.tangent_at().dot(along)) < 1 - TOLERANCE:
+            continue
+        planes = [
+            f
+            for f in _neighbours(candidate, shell, GeomType.PLANE)
+            if not f.is_same(base)
+        ]
+        if planes:
+            far = (candidate, planes[0])
+            break
+    if far is None:
+        return None
+    far_edge, flat = far
+    u_min, u_max, _, _ = cylinder._uv_bounds()
+    width = rolling * (u_max - u_min)
+    start = far_edge.position_at(0)
+    offset = corner - start
+    origin = start + along * offset.dot(along)
+    into = -_fold_outward(flat, far_edge)
+    axes = (
+        along * flat_axes[0].dot(along) + into * flat_axes[0].dot(outward),
+        along * flat_axes[1].dot(along) + into * flat_axes[1].dot(outward),
+    )
+    origin_at = (width * outward.dot(flat_axes[0]), width * outward.dot(flat_axes[1]))
+    return _affine_frame(flat, origin, axes, origin_at=origin_at)
 
 
 def _corner_is_concave(base: Face, corner: Vector, axis_dir: list) -> bool:
@@ -2361,13 +2583,19 @@ def _trim_faces(frames: list[UVFrame], profile: Face) -> dict[Face, Face]:
 # --------------------------------------------------------------------------
 
 
-def _check_corner_detached(before: Shell, after: Shell, corner: Vector) -> None:
+def _check_corner_detached(
+    before: Shell, after: Shell, corner: Vector, centred: bool = True
+) -> None:
     """A corner relief must remove the corner.
 
     A profile closed at or before the corner still cuts faithfully - it takes
-    a lens off an edge - but leaves the corner vertex in place.
+    a lens off an edge - but leaves the corner vertex in place. One moved
+    along the miter line is not ``centred`` and may leave the corner behind
+    it on purpose; it still has to remove something.
     """
-    if any((Vector(v) - corner).length < TOLERANCE for v in after.vertices()):
+    if centred and any(
+        (Vector(v) - corner).length < TOLERANCE for v in after.vertices()
+    ):
         raise ValueError(
             "the corner vertex survived the relief - the profile closes at or "
             "before the corner instead of opening through it"
@@ -2388,7 +2616,7 @@ def _replace_relief_faces(shell: Shell, replacements: dict[Face, Face]) -> Shell
         if match is not None:
             match._made_by(ShapeHistory().add_modified(face.wrapped, match.wrapped))
         faces.append(match if match is not None else face)
-    result = Shell.make_sheet(faces)
+    result = Shell._make_sheet(faces)
     # one relief follows another on the same shell, so each record carries on
     # from the one before it
     record = ShapeHistory().merge(shell._history).merge(result._history)
@@ -2407,15 +2635,16 @@ class _Corner:
     base: Face
     point: Vector
     frames: list[UVFrame]  # the base's frame, then the two bends'
-    axes: list[Vector]  # the flat axes in 3D, each into one bend
+    flanges: list[UVFrame]  # the flats past the bends, where there are any
+    axes: list[Vector]  # the 3D directions into the two bends, across their folds
     wrapped: bool  # the sheet wraps around the corner rather than stopping
 
     @property
     def mirror_normal(self) -> Vector:
         """The normal of the plane bisecting the corner.
 
-        The two unroll directions are the frames' flat axes; their difference
-        bisects the corner, so the two flanges sit symmetrically either side.
+        The difference of the two unroll directions lies across the miter
+        line, so the two flanges sit symmetrically either side.
         """
         first, second = (axis.normalized() for axis in self.axes)
         return (first - second).normalized()
@@ -2425,8 +2654,8 @@ def _corner_at(
     shell: Shell, base: Face, corner: Vector, parameters: SheetMetalParameters
 ) -> _Corner:
     """Lay a corner out flat, once, for whatever relief is cut there."""
-    frames, axes, wrapped = _corner_frames(shell, base, corner, parameters)
-    return _Corner(base, corner, frames, axes, wrapped)
+    frames, flanges, axes, wrapped = _corner_frames(shell, base, corner, parameters)
+    return _Corner(base, corner, frames, flanges, axes, wrapped)
 
 
 def _corner_faces(shell: Shell, at: _Corner) -> list:
@@ -2468,6 +2697,16 @@ def _flange_gap(shell: Shell, at: _Corner, faces: list | None = None) -> float:
     if len(walls) != 2:
         raise ValueError(f"corner carries {len(walls)} wall(s), expected 2")
 
+    if any(
+        walls[1].is_same(other)
+        for edge in walls[0].edges()
+        for other in _neighbours(edge, shell)
+    ):
+        raise ValueError(
+            "the flanges touch at this corner, so there is no gap between them "
+            "to carry through - a constant width relief is not defined here"
+        )
+
     edges = []
     for wall in walls:
         free = [e for e in wall.edges() if len(_neighbours(e, shell)) == 1]
@@ -2495,16 +2734,20 @@ def _square_relief_profile(size: float) -> Face:
 
 
 def _obround_relief_profile(length: float, width: float) -> Face:
-    """A slotted corner relief lying on the diagonal between the two bends."""
+    """A slotted corner relief lying on the diagonal between the two bends.
+
+    The slot is long along x and turned 45 degrees, so its long axis is the
+    corner's diagonal, which runs into the base.
+    """
     radius = width / 2
     flank = length / 2 - radius
     slot = Face(
         Wire(
             [
-                Edge.make_line((-radius, flank), (-radius, -flank)),
-                Edge.make_circle(radius, Plane((0, -flank, 0)), 180, 360),
-                Edge.make_line((radius, -flank), (radius, flank)),
-                Edge.make_circle(radius, Plane((0, flank, 0)), 0, 180),
+                Edge.make_line((-flank, -radius), (flank, -radius)),
+                Edge.make_circle(radius, Plane((flank, 0, 0)), -90, 90),
+                Edge.make_line((flank, radius), (-flank, radius)),
+                Edge.make_circle(radius, Plane((-flank, 0, 0)), 90, 270),
             ]
         )
     )
@@ -2976,8 +3219,9 @@ def _fold_site(
     and ``reach`` how far past the line the flat the fold consumes ends. The
     face across the line is cut at those two lines and its pieces sorted by
     what they are joined to: a piece between the lines that meets the fold
-    line rolls into the fold; a piece before the near line that meets a rolled
-    piece stays flat, hinged to it; everything else is carried rigidly with
+    line, or another stretch of it past a cut-out, rolls into the fold; a
+    piece before the near line that meets a rolled piece stays flat, hinged
+    to it; everything else is carried rigidly with
     the far side, whichever side of the lines it lies on - a blank widening
     past the line's ends, or the rest of a body that a tear has freed from
     the fold. A piece that would have to stay flat but is also joined to what
@@ -2999,7 +3243,24 @@ def _fold_site(
     for piece in _fold_pieces(partner, near, across, True):
         band += _planar_pieces(_fold_pieces(piece, far, across, False))
         onward += _planar_pieces(_fold_pieces(piece, far, across, True))
-    rolled = [piece for piece in band if _touch_along_an_edge(piece, line)]
+    # A cut-out on the line leaves it in several stretches, each an edge the
+    # two faces share. They are one fold: folding only the stretch that was
+    # selected would tear the sheet along the others
+    start, direction = line.position_at(0), line.tangent_at()
+    stretches = [
+        edge
+        for edge in face.edges().filter_by(GeomType.LINE)
+        if any(other.is_same(partner) for other in _neighbours(edge, shell))
+        and all(
+            (edge.position_at(t) - start).cross(direction).length < TOLERANCE
+            for t in (0, 1)
+        )
+    ]
+    rolled = [
+        piece
+        for piece in band
+        if any(_touch_along_an_edge(piece, stretch) for stretch in stretches)
+    ]
     stays = [
         piece
         for piece in before
@@ -3051,7 +3312,7 @@ def _reassemble(
             continue
         swings = any(other.is_same(moved) for moved in site.moving)
         rebuilt.append(carried(other) if swings else other)
-    return Shell.make_sheet(rebuilt)
+    return Shell._make_sheet(rebuilt)
 
 
 def _fold_pieces(
