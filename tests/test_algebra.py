@@ -816,6 +816,29 @@ class AlgebraTests(unittest.TestCase):
         self.assertTupleAlmostEquals(vertices[2], (1.0, 0.5, 0.0), 6)
         self.assertTupleAlmostEquals(vertices[3], (1.0, -0.5, 0.0), 6)
 
+    def test_minus_keeps_the_kind_cut_from(self):
+        # What is left of a line is a curve, whatever was taken from it
+        line = Line((-5, 0), (5, 0))
+        for tool in (Line((-1, 0), (1, 0)), Rectangle(6, 6), Box(4, 4, 4)):
+            with self.subTest(tool=type(tool).__name__):
+                remains = line - tool
+                self.assertIsInstance(remains, Curve)
+                self.assertEqual(len(remains.edges()), 2)
+                self.assertEqual(remains._dim, 1)
+        # as a wire in pieces is whatever it would be less another curve
+        path = Polyline((-5, 0), (0, 0), (0, 5))
+        less_curve = path - Line((-1, 0), (1, 0))
+        for tool in (Rectangle(6, 6), Box(4, 4, 4)):
+            with self.subTest(tool=type(tool).__name__):
+                remains = path - tool
+                self.assertIs(type(remains), type(less_curve))
+                self.assertEqual(remains._dim, 1)
+                self.assertEqual(remains.faces(), [])
+        self.assertIsInstance(Rectangle(6, 6) - Box(4, 4, 4), Sketch)
+        # the pieces left can be added to like any other curve
+        longer = (line - Rectangle(6, 6)) + Line((5, 0), (5, 5))
+        self.assertAlmostEqual(sum(edge.length for edge in longer.edges()), 9, 5)
+
     def test_3d_2d_minus(self):
         box = Box(1, 1, 1)
         rectangle = Rectangle(1, 1)

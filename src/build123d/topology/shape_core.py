@@ -3225,11 +3225,13 @@ class Shape(NodeMixin, Generic[TOPODS]):
         """
         args = list(args)
         tools = list(tools)
-        # Find the highest order class from all the inputs Solid > Vertex
+        # Find the highest order class from all the inputs Solid > Vertex. What
+        # is cut away takes no part: a cut leaves a shape of the kind cut from
+        sources = [self] + args
+        if not isinstance(operation, BRepAlgoAPI_Cut):
+            sources += tools
         order_dict = {
-            type(s): type(s).order
-            for s in [self] + args + tools
-            if hasattr(type(s), "order")
+            type(s): type(s).order for s in sources if hasattr(type(s), "order")
         }
         highest_order = sorted(order_dict.items(), key=lambda item: item[1])[-1]
 
