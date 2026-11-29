@@ -112,6 +112,12 @@ and what it refuses.
 
         Open the corner where two bends meet.
 
+    .. grid-item-card:: Corner fill
+        :link: sheet_metal_corner_fill
+        :link-type: ref
+
+        Close the corner that walls stepped outward leave open.
+
     .. grid-item-card:: Bend relief
         :link: sheet_metal_bend_relief
         :link-type: ref
@@ -167,6 +173,7 @@ Recipes
     hem
     miter
     corner_relief
+    corner_fill
     bend_relief
     cutouts
     unfold

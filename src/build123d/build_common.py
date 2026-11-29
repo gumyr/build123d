@@ -155,6 +155,7 @@ operations_apply_to = {
     "bend_relief": ["BuildSheet"],
     "bounding_box": ["BuildPart", "BuildSketch", "BuildLine"],
     "chamfer": ["BuildPart", "BuildSketch", "BuildLine", "BuildSheet"],
+    "corner_fill": ["BuildSheet"],
     "corner_relief": ["BuildSheet"],
     "draft": ["BuildPart"],
     "extrude": ["BuildPart"],
