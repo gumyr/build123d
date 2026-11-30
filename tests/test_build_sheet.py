@@ -4046,6 +4046,50 @@ class TestCornerFill(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "gap must be positive"):
                 corner_fill(ends, gap=0)
 
+    def test_only_the_free_edges_of_flats_are_taken(self):
+        bs = self.stepped_tray()
+        with bs:
+            with self.assertRaisesRegex(ValueError, "at least one pair"):
+                corner_fill([])
+            with self.assertRaisesRegex(ValueError, "takes only Edges"):
+                corner_fill([self.wall_ends(bs)[0], bs.flats()[0]])
+            with self.assertRaisesRegex(ValueError, "free edges of flats"):
+                # the ends of the bends are free, but not edges of a flat
+                corner_fill(bs.bends().edges().filter_by(GeomType.CIRCLE)[:2])
+            with self.assertRaisesRegex(ValueError, "free edges of flats"):
+                corner_fill(bs.fold_lines()[:2] or bs.bends()[0].edges())
+
+    def test_flanges_whose_ends_are_not_parallel_need_a_gap(self):
+        # a mitered wall end leaves a gap that widens up the corner, so there
+        # is no one gap to carry on above it
+        with BuildSheet(thickness=1.5, bend_radius=1.5) as bs:
+            with BuildSketch():
+                Rectangle(97, 197)
+            flange(bs.rims(), 25, gaps=2)
+            wall_top = bs.rims().filter_by(Axis.Y).sort_by(Axis.X)[-1]
+            miter(wall_top.vertices().sort_by(Axis.Y)[-1], 20)
+            for axis, step in ((Axis.Y, 20), (Axis.X, 50)):
+                rims = bs.rims().filter_by(axis)
+                jog(
+                    rims.filter_by(lambda e: abs(e.center().Z - 26.5) < 1e-6),
+                    -step,
+                    length=25,
+                )
+            ends = self.wall_ends(bs).filter_by(
+                lambda e: e.center().X > 0 and e.center().Y > 0
+            )
+            with self.assertRaisesRegex(ValueError, "not parallel.*give a gap"):
+                corner_fill(ends)
+            corner_fill(ends, gap=1)
+        self.assertTrue(bs.sheet_local.is_valid)
+        walls = [
+            face
+            for face in bs.flats()
+            if face.center().Z > 35 and face.center().X > 0 and face.center().Y > 0
+        ]
+        self.assertEqual(len(walls), 2)
+        self.assertAlmostEqual(walls[0].distance_to(walls[1]), 1, 5)
+
 
 class TestBendRelief(unittest.TestCase):
     """Relief where a bend ends inside the sheet."""

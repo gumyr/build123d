@@ -117,8 +117,8 @@ What it refuses
 * The ends of flanges straight off the base, which have nothing below them to
   carry on from. A negative ``gaps`` on the :ref:`flange <sheet_metal_flange>`
   closes those.
-* A ``gap`` that is not positive, and a missing ``gap`` where the flanges
-  below touch or their ends are not parallel.
+* A ``gap`` that is not positive, and a missing ``gap`` where the ends of the
+  flanges below are not parallel.
 
 ********
 See also

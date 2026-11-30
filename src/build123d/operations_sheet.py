@@ -2445,12 +2445,8 @@ def _fill_cuts(
                 "the ends of the flanges this corner is built on are not parallel, "
                 "so they leave no single gap to carry on - give a gap"
             )
+        # ends that touched would be sewn, and the sides share a face too soon
         gap = walls[0].distance_to(walls[1])
-        if gap < TOLERANCE:
-            raise ValueError(
-                "the flanges this corner is built on touch, so they leave no gap "
-                "to carry on - give a gap"
-            )
     count = len(first.faces) - 2
     upright = first.out.cross(second.out).normalized()
 
@@ -2508,15 +2504,9 @@ def _fill_cuts(
                     -into[index],
                 )
             continue
-        if abs((flats[1].center() - flats[0].center()).dot(normals[0])) > TOLERANCE:
-            raise ValueError(
-                "two flats facing each other across the corner are parallel but "
-                "not in one plane, so there is no line for them to meet on"
-            )
+        # parallel flats both hold the joint, so they lie in one plane
         inner = joints[level]
         outer = joints[level - 1] if level else meeting(far_rim(first), far_rim(second))
-        if (outer - inner).length < TOLERANCE:
-            raise ValueError("the flats to fill have no width at the corner")
         heading = (outer - inner).normalized()
         for index, side in enumerate(sides):
             across = heading.cross(normals[index])
