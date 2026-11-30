@@ -542,6 +542,113 @@ class TestExtrude(unittest.TestCase):
             extrude(until=Until.NEXT)
         self.assertAlmostEqual(test.part.volume, 10**3 - 8**3 + 1**2 * 8, 5)
 
+    def test_extrude_through_all_builder(self):
+        # A through slot cut from the top face survives a change of thickness
+        for thickness in (5, 12):
+            with BuildPart() as plate:
+                Box(100, 60, thickness)
+                with BuildSketch(plate.faces().sort_by(Axis.Z)[-1]):
+                    Rectangle(30, 8)
+                extrude(until=Until.THROUGH_ALL, mode=Mode.SUBTRACT)
+            self.assertAlmostEqual(
+                plate.part.volume, (100 * 60 - 30 * 8) * thickness, 5
+            )
+            # The slot is open on the bottom face as well as the top
+            self.assertEqual(len(plate.faces().filter_by(Axis.Z)), 2)
+            for face in plate.faces().filter_by(Axis.Z):
+                self.assertEqual(len(face.inner_wires()), 1)
+
+    def test_extrude_through_all_algebra(self):
+        plate = Box(100, 60, 10)
+        slot = extrude(
+            Plane.XY.offset(5) * Rectangle(30, 8),
+            dir=(0, 0, -1),
+            until=Until.THROUGH_ALL,
+            target=plate,
+        )
+        # The cutter is bounded by the target, not by an arbitrary length
+        self.assertAlmostEqual(slot.volume, 30 * 8 * 10, 5)
+        self.assertAlmostEqual(slot.bounding_box().min.Z, -5, 5)
+        self.assertAlmostEqual((plate - slot).volume, (100 * 60 - 30 * 8) * 10, 5)
+
+    def test_extrude_through_all_both(self):
+        # A sketch inside the part cuts through in both directions
+        with BuildPart() as block:
+            Box(20, 20, 20)
+            with BuildSketch(Plane.XY.offset(3)):
+                Circle(2)
+            extrude(until=Until.THROUGH_ALL, both=True, mode=Mode.SUBTRACT)
+        self.assertAlmostEqual(block.part.volume, 20**3 - pi * 2**2 * 20, 3)
+
+    def test_extrude_through_all_ends_with_the_target(self):
+        # Through all of a target that steps down: the extrusion goes to the
+        # far side of the deepest part, not just the nearest surface
+        target = Box(10, 10, 10, align=Align.MIN) + Pos(0, 0, -10) * Box(
+            10, 10, 10, align=Align.MIN
+        )
+        cut = extrude(
+            Plane.XY.offset(10) * Pos(5, 5) * Rectangle(2, 2),
+            dir=(0, 0, -1),
+            until=Until.THROUGH_ALL,
+            target=target,
+        )
+        self.assertAlmostEqual(cut.bounding_box().min.Z, -10, 5)
+
+    def test_extrude_through_all_stepped(self):
+        # A sketch on a low face, beside a taller boss: the extrusion faces
+        # into air, so it goes into the material instead of cutting nothing
+        with BuildPart() as stepped:
+            Box(40, 20, 10, align=(Align.CENTER, Align.CENTER, Align.MIN))
+            with Locations((15, 0, 10)):
+                Box(10, 20, 10, align=(Align.CENTER, Align.CENTER, Align.MIN))
+            with BuildSketch(Plane.XY.offset(10)):
+                with Locations((-10, 0)):
+                    Rectangle(4, 4)
+            extrude(until=Until.THROUGH_ALL, mode=Mode.SUBTRACT)
+        self.assertAlmostEqual(
+            stepped.part.volume, 40 * 20 * 10 + 10 * 20 * 10 - 4 * 4 * 10, 5
+        )
+
+    def test_extrude_through_all_profile_extent(self):
+        # A tilted profile: the trailing edge reaches the far side too
+        plate = Box(40, 40, 10)
+        tilted = Plane((0, 0, 8), z_dir=(0, 1, 1)) * Rectangle(6, 6)
+        cut = extrude(tilted, dir=(0, 0, -1), until=Until.THROUGH_ALL, target=plate)
+        # The far end of the prism is the profile moved down: its highest
+        # point, from the profile's trailing edge, is at the bottom of the plate
+        far_end = cut.faces().sort_by(Axis.Z)[0]
+        self.assertAlmostEqual(far_end.bounding_box().max.Z, -5, 5)
+        self.assertEqual(len((plate - cut).faces().filter_by(Axis.Z)), 2)
+
+    def test_extrude_through_all_taper(self):
+        plate = Box(40, 40, 10)
+        cut = extrude(
+            Plane.XY.offset(5) * Rectangle(10, 10),
+            dir=(0, 0, -1),
+            until=Until.THROUGH_ALL,
+            target=plate,
+            taper=5,
+        )
+        self.assertAlmostEqual(cut.bounding_box().min.Z, -5, 5)
+        self.assertLess(cut.volume, 10 * 10 * 10)
+
+    def test_extrude_through_all_misses(self):
+        plate = Box(10, 10, 10)
+        # Beside the target
+        with self.assertRaises(ValueError):
+            extrude(
+                Pos(50, 0) * Rectangle(2, 2),
+                until=Until.THROUGH_ALL,
+                target=plate,
+            )
+        # Pointing away from the target
+        with self.assertRaises(ValueError):
+            extrude(
+                Plane.XY.offset(20) * Rectangle(2, 2),
+                until=Until.THROUGH_ALL,
+                target=plate,
+            )
+
     def test_extrude_until2(self):
         target = Box(10, 5, 5) - Pos(X=2.5) * Cylinder(0.5, 5)
         pln = Plane((7, 0, 7), z_dir=(-1, 0, -1))

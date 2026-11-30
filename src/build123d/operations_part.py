@@ -138,7 +138,9 @@ def extrude(
         to_extrude (Union[Face, Sketch], optional): object to extrude. Defaults to None.
         amount (float, optional): distance to extrude, sign controls direction. Defaults to None.
         dir (VectorLike, optional): direction. Defaults to None.
-        until (Until, optional): extrude limit. Defaults to None.
+        until (Until, optional): extrude limit: NEXT, LAST, PREVIOUS or FIRST
+            stop at a surface of the target, THROUGH_ALL goes through all of
+            it. Defaults to None.
         target (Shape, optional): extrude until target. Defaults to None.
         both (bool, optional): extrude in both directions. Defaults to False.
         taper (float, optional): taper angle in degrees. A positive angle narrows
