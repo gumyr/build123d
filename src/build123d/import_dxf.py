@@ -56,6 +56,7 @@ from ezdxf.entities.text import Text as DXFText
 from ezdxf.filemanagement import read as read_dxf
 from ezdxf.filemanagement import readfile as readfile_dxf
 from ezdxf.lldxf.const import DXFStructureError
+from ezdxf.math import angle_to_param, arc_angle_span_deg
 
 from build123d.build_enums import TextAlign
 from build123d.geometry import TOLERANCE, Axis, Pos, Vector, VectorLike
@@ -253,27 +254,37 @@ def _convert_hatch_edge(edge, z_value: float) -> Edge:
             (edge.start.x, edge.start.y, z_value), (edge.end.x, edge.end.y, z_value)
         )
     if isinstance(edge, ArcEdge):
-        arc_size = edge.end_angle - edge.start_angle
-        if not edge.ccw:
-            arc_size = -arc_size
+        span = arc_angle_span_deg(edge.start_angle, edge.end_angle)
+        start_angle = edge.start_angle if edge.ccw else edge.end_angle
+        arc_size = span if edge.ccw else -span
         return CenterArc(
             (edge.center.x, edge.center.y, z_value),
             edge.radius,
-            start_angle=edge.start_angle,
+            start_angle=start_angle,
             arc_size=arc_size,
         )
     if isinstance(edge, EllipseEdge):
         major_axis = Vector(edge.major_axis.x, edge.major_axis.y, 0)
         x_radius = major_axis.length
         rotation = math.degrees(math.atan2(major_axis.Y, major_axis.X))
-        arc_size = edge.end_angle - edge.start_angle
-        if not edge.ccw:
-            arc_size = -arc_size
+        start_param = math.degrees(
+            angle_to_param(edge.ratio, math.radians(edge.start_angle))
+        )
+        end_param = math.degrees(
+            angle_to_param(edge.ratio, math.radians(edge.end_angle))
+        )
+        span = (
+            360.0
+            if math.isclose(arc_angle_span_deg(edge.start_angle, edge.end_angle), 360.0)
+            else arc_angle_span_deg(start_param, end_param)
+        )
+        start_angle = start_param if edge.ccw else end_param
+        arc_size = span if edge.ccw else -span
         return EllipticalCenterArc(
             center=(edge.center.x, edge.center.y, z_value),
             x_radius=x_radius,
             y_radius=x_radius * edge.ratio,
-            start_angle=edge.start_angle,
+            start_angle=start_angle,
             arc_size=arc_size,
             rotation=rotation,
         )
