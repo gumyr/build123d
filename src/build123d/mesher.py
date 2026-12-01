@@ -316,27 +316,51 @@ class Mesher:
         ocp_mesh_vertices: list[tuple[float, float, float]],
         triangles: list[list[int]],
     ):
-        # Round off the vertices to avoid vertices within tolerance being
-        # considered as different vertices
-        digits = -int(round(math.log(TOLERANCE, 10), 1))
-
-        # Create vertex to index mapping directly
-        vertex_to_idx = {}
-        next_idx = 0
+        # Merge vertices within TOLERANCE of each other. Rounding to a
+        # fixed grid is not enough: a vertex on a rounding boundary can
+        # round either way depending on floating point noise from a
+        # transform, splitting one vertex into two (see #1223). Instead,
+        # index the merged vertices by grid cell and check the
+        # neighbouring cells for one within tolerance.
+        cells: dict[tuple[int, int, int], list[int]] = {}
+        merged: list[tuple[float, float, float]] = []
         vert_table = {}
 
-        # First pass - create mapping
-        for i, (x, y, z) in enumerate(ocp_mesh_vertices):
-            key = (round(x, digits), round(y, digits), round(z, digits))
-            if key not in vertex_to_idx:
-                vertex_to_idx[key] = next_idx
-                next_idx += 1
-            vert_table[i] = vertex_to_idx[key]
+        for i, pnt in enumerate(ocp_mesh_vertices):
+            cell = (
+                math.floor(pnt[0] / TOLERANCE),
+                math.floor(pnt[1] / TOLERANCE),
+                math.floor(pnt[2] / TOLERANCE),
+            )
+            found = None
+            for dx in (-1, 0, 1):
+                for dy in (-1, 0, 1):
+                    for dz in (-1, 0, 1):
+                        for idx in cells.get(
+                            (cell[0] + dx, cell[1] + dy, cell[2] + dz), []
+                        ):
+                            other = merged[idx]
+                            if (
+                                abs(pnt[0] - other[0]) <= TOLERANCE
+                                and abs(pnt[1] - other[1]) <= TOLERANCE
+                                and abs(pnt[2] - other[2]) <= TOLERANCE
+                            ):
+                                found = idx
+                                break
+                        if found is not None:
+                            break
+                    if found is not None:
+                        break
+                if found is not None:
+                    break
+            if found is None:
+                found = len(merged)
+                merged.append(pnt)
+                cells.setdefault(cell, []).append(found)
+            vert_table[i] = found
 
         # Create vertices array in one shot
-        vertices_3mf = [
-            Lib3MF.Position((ctypes.c_float * 3)(*v)) for v in vertex_to_idx
-        ]
+        vertices_3mf = [Lib3MF.Position((ctypes.c_float * 3)(*v)) for v in merged]
 
         # Pre-allocate triangles array and process in bulk
         c_uint3 = ctypes.c_uint * 3
