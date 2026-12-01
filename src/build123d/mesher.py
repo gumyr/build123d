@@ -82,6 +82,7 @@ license:
 # pylint has trouble with the OCP imports
 # pylint: disable=no-name-in-module, import-error
 import ctypes
+import itertools
 import math
 import os
 import sys
@@ -333,23 +334,15 @@ class Mesher:
                 math.floor(pnt[2] / TOLERANCE),
             )
             found = None
-            for dx in (-1, 0, 1):
-                for dy in (-1, 0, 1):
-                    for dz in (-1, 0, 1):
-                        for idx in cells.get(
-                            (cell[0] + dx, cell[1] + dy, cell[2] + dz), []
-                        ):
-                            other = merged[idx]
-                            if (
-                                abs(pnt[0] - other[0]) <= TOLERANCE
-                                and abs(pnt[1] - other[1]) <= TOLERANCE
-                                and abs(pnt[2] - other[2]) <= TOLERANCE
-                            ):
-                                found = idx
-                                break
-                        if found is not None:
-                            break
-                    if found is not None:
+            for dx, dy, dz in itertools.product((-1, 0, 1), repeat=3):
+                for idx in cells.get((cell[0] + dx, cell[1] + dy, cell[2] + dz), []):
+                    other = merged[idx]
+                    if (
+                        abs(pnt[0] - other[0]) <= TOLERANCE
+                        and abs(pnt[1] - other[1]) <= TOLERANCE
+                        and abs(pnt[2] - other[2]) <= TOLERANCE
+                    ):
+                        found = idx
                         break
                 if found is not None:
                     break
