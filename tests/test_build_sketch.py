@@ -321,6 +321,11 @@ class TestBuildSketchObjects(unittest.TestCase):
         riri = Polygon(points_nervure, align=Align.NONE)
         self.assertEqual(len(riri.vertices()), 3)
 
+        # test points given as lists (#534)
+        from_lists = Polygon([0, 0], [1, 0], [0, 1], align=Align.NONE)
+        self.assertEqual(len(from_lists.vertices()), 3)
+        self.assertAlmostEqual(from_lists.area, 0.5, 5)
+
     def test_rectangle(self):
         with BuildSketch() as test:
             r = Rectangle(20, 10)
@@ -724,6 +729,11 @@ class TestBuildSketchObjects(unittest.TestCase):
             make_hull([Vector(0, 3), *test.edges()])
         self.assertAlmostEqual(test.sketch.area, 4.7391, 4)
         square = make_hull([(0, 0), (1, 0), Vertex(1, 1), Vector(0, 1)])
+        self.assertAlmostEqual(square.area, 1, 5)
+        # coordinates can also be lists (#534)
+        teardrop = make_hull([[0, 3], CenterArc((0, 0), 1, 0, 360)])
+        self.assertAlmostEqual(teardrop.area, 4.7391, 4)
+        square = make_hull([[0, 0], [1, 0], [1, 1], [0, 1]])
         self.assertAlmostEqual(square.area, 1, 5)
         with self.assertRaises(ValueError):
             with BuildSketch():
