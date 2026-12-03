@@ -506,6 +506,11 @@ class DimensionLine(BaseSketchObject):
             score = (d_line.area - 10 * common_area) / bbox_size
             d_lines[d_line] = score
 
+            # #1609: with no sketch to avoid, a middle label clear of the
+            # arrows has the best score, so the outer places cannot win
+            if sketch is None and u_value == 0.5 and self_intersection_area == 0.0:
+                break
+
         # Sort by score to find the best option
         sorted_d_lines = sorted(d_lines.items(), key=lambda x: x[1])
 
