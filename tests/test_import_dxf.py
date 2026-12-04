@@ -559,6 +559,155 @@ def test_convert_hatch_edge_unsupported(import_dxf_module):
         import_dxf_module._convert_hatch_edge(object(), 0.0)
 
 
+@pytest.mark.parametrize(
+    (
+        "start_angle",
+        "end_angle",
+        "ccw",
+        "expected_start",
+        "expected_mid",
+        "expected_end",
+    ),
+    [
+        # Clockwise arc in Q1: ezdxf stores angles CCW, so traversal runs end -> start
+        (
+            0.0,
+            90.0,
+            False,
+            (0.0, 10.0),
+            (10.0 * 2**0.5 / 2, 10.0 * 2**0.5 / 2),
+            (10.0, 0.0),
+        ),
+        # CCW arc crossing 0 deg sweeps through +X, not -X
+        (270.0, 90.0, True, (0.0, -10.0), (10.0, 0.0), (0.0, 10.0)),
+        # CW arc crossing 0 deg sweeps from +Y through +X to -Y
+        (270.0, 90.0, False, (0.0, 10.0), (10.0, 0.0), (0.0, -10.0)),
+    ],
+)
+def test_import_hatch_arc_edge_orientation_and_wrap(
+    start_angle: float,
+    end_angle: float,
+    ccw: bool,
+    expected_start: tuple[float, float],
+    expected_mid: tuple[float, float],
+    expected_end: tuple[float, float],
+):
+    doc = ezdxf.new()
+    hatch = doc.modelspace().add_hatch()
+    edge_path = hatch.paths.add_edge_path()
+    edge_path.add_arc(
+        center=(0.0, 0.0),
+        radius=10.0,
+        start_angle=start_angle,
+        end_angle=end_angle,
+        ccw=ccw,
+    )
+    buf = StringIO()
+    doc.write(buf)
+    buf.seek(0)
+
+    result = import_dxf(buf)
+    assert len(result) == 1
+    arc = result[0]
+    assert isinstance(arc, CenterArc)
+    assert (arc.position_at(0).X, arc.position_at(0).Y) == pytest.approx(
+        expected_start, abs=1e-6
+    )
+    assert (arc.position_at(0.5).X, arc.position_at(0.5).Y) == pytest.approx(
+        expected_mid, abs=1e-6
+    )
+    assert (arc.position_at(1).X, arc.position_at(1).Y) == pytest.approx(
+        expected_end, abs=1e-6
+    )
+
+
+def test_import_hatch_ellipse_edge_angles_and_orientation():
+    # Polar angle 45 deg on (a=10, b=2.5) intersects y=x at x = y = 10 / sqrt(17)
+    doc = ezdxf.new()
+    hatch = doc.modelspace().add_hatch()
+    edge_path = hatch.paths.add_edge_path()
+    edge_path.add_ellipse(
+        center=(0.0, 0.0),
+        major_axis=(10.0, 0.0),
+        ratio=0.25,
+        start_angle=0.0,
+        end_angle=45.0,
+        ccw=True,
+    )
+    buf = StringIO()
+    doc.write(buf)
+    buf.seek(0)
+
+    result = import_dxf(buf)
+    assert len(result) == 1
+    arc = result[0]
+    assert isinstance(arc, EllipticalCenterArc)
+    expected_xy = 10.0 / (17.0**0.5)
+    assert (arc.position_at(0).X, arc.position_at(0).Y) == pytest.approx(
+        (10.0, 0.0), abs=1e-6
+    )
+    assert (arc.position_at(1).X, arc.position_at(1).Y) == pytest.approx(
+        (expected_xy, expected_xy), abs=1e-6
+    )
+
+    # Clockwise Q1 ellipse arc: starts at (0, 5), stays in Q1, ends at (10, 0)
+    doc_cw = ezdxf.new()
+    ep_cw = doc_cw.modelspace().add_hatch().paths.add_edge_path()
+    ep_cw.add_ellipse(
+        center=(0.0, 0.0),
+        major_axis=(10.0, 0.0),
+        ratio=0.5,
+        start_angle=0.0,
+        end_angle=90.0,
+        ccw=False,
+    )
+    buf_cw = StringIO()
+    doc_cw.write(buf_cw)
+    buf_cw.seek(0)
+    arc_cw = import_dxf(buf_cw)[0]
+    assert (arc_cw.position_at(0).X, arc_cw.position_at(0).Y) == pytest.approx(
+        (0.0, 5.0), abs=1e-6
+    )
+    assert arc_cw.position_at(0.5).X > 0 and arc_cw.position_at(0.5).Y > 0
+    assert (arc_cw.position_at(1).X, arc_cw.position_at(1).Y) == pytest.approx(
+        (10.0, 0.0), abs=1e-6
+    )
+
+    # CCW wrap across 0 deg and full ellipse starting at a non-zero angle
+    doc_wrap = ezdxf.new()
+    ep_wrap = doc_wrap.modelspace().add_hatch().paths.add_edge_path()
+    ep_wrap.add_ellipse(
+        center=(0.0, 0.0),
+        major_axis=(10.0, 0.0),
+        ratio=0.5,
+        start_angle=270.0,
+        end_angle=90.0,
+        ccw=True,
+    )
+    buf_wrap = StringIO()
+    doc_wrap.write(buf_wrap)
+    buf_wrap.seek(0)
+    arc_wrap = import_dxf(buf_wrap)[0]
+    assert arc_wrap.position_at(0.5).X == pytest.approx(10.0, abs=1e-3)
+
+    doc_full = ezdxf.new()
+    ep_full = doc_full.modelspace().add_hatch().paths.add_edge_path()
+    ep_full.add_ellipse(
+        center=(0.0, 0.0),
+        major_axis=(10.0, 0.0),
+        ratio=0.5,
+        start_angle=45.0,
+        end_angle=405.0,
+        ccw=True,
+    )
+    buf_full = StringIO()
+    doc_full.write(buf_full)
+    buf_full.seek(0)
+    arc_full = import_dxf(buf_full)[0]
+    assert arc_full.is_closed
+    assert arc_full.length == pytest.approx(48.4422, rel=1e-2)
+
+
 def test_process_solid_trace_3dface(import_dxf_module):
     vertices = [
         SimpleNamespace(x=0.0, y=0.0, z=0.0),
