@@ -1751,7 +1751,7 @@ class Color:
                     raise ValueError(
                         f"{name!r} is not defined as a named color in CSS3 or OCCT/X11"
                     ) from exc
-                return (color.Red(), color.Green(), color.Blue())
+                return color.Values(Quantity_TypeOfColor.Quantity_TOC_sRGB)
         else:
             triplet = webcolors.hex_to_rgb(name)
         return tuple(i / 255 for i in tuple(triplet))
