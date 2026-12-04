@@ -259,7 +259,7 @@ def make_hull(
 
     if limits is not None:
         hull_edges = ShapeList(
-            Vertex(obj) if isinstance(obj, (Vector, tuple)) else obj
+            Vertex(obj) if isinstance(obj, (Vector, tuple, list)) else obj
             for obj in flatten_sequence(limits)
         )
     elif context is not None:

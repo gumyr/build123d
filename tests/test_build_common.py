@@ -102,6 +102,24 @@ class TestFlattenSequence(unittest.TestCase):
             flatten_sequence("a", (1.0, 2.0, 3.0), "e"), ["a", (1.0, 2.0, 3.0), "e"]
         )
 
+    def test_list_points(self):
+        """Lists of two or three numbers are points, like tuples (#534)"""
+        self.assertListEqual(flatten_sequence([0, -5], [0, 5]), [[0, -5], [0, 5]])
+        self.assertListEqual(
+            flatten_sequence([[0, 0], [1, 1.5, 2]]), [[0, 0], [1, 1.5, 2]]
+        )
+        self.assertListEqual(
+            flatten_sequence("a", [(1, 2), [3, 4]], "e"), ["a", (1, 2), [3, 4], "e"]
+        )
+
+    def test_lists_that_are_not_points(self):
+        """Other lists of scalars are still flattened (#534)"""
+        self.assertListEqual(flatten_sequence([]), [])
+        self.assertListEqual(flatten_sequence([1]), [1])
+        self.assertListEqual(flatten_sequence([True, False]), [True, False])
+        self.assertListEqual(flatten_sequence([1, 2, 3, 4]), [1, 2, 3, 4])
+        self.assertListEqual(flatten_sequence([1, "a"]), [1, "a"])
+
     def test_group_slice(self):
         with BuildSketch() as s3:
             Circle(55 / 2 + 3)
@@ -571,6 +589,16 @@ class TestCommonOperations(unittest.TestCase):
 
 
 class TestLocations(unittest.TestCase):
+    def test_list_points(self):
+        """Locations accepts points given as lists (#534)"""
+        from_lists = Locations([1, 2], [3, 4, 5]).local_locations
+        from_tuples = Locations((1, 2), (3, 4, 5)).local_locations
+        self.assertEqual(len(from_lists), 2)
+        for list_loc, tuple_loc in zip(from_lists, from_tuples):
+            self.assertEqual(list_loc, tuple_loc)
+        nested = Locations([[1, 2], [3, 4, 5]]).local_locations
+        self.assertEqual(nested, from_tuples)
+
     def test_location_list_product(self):
         """g1 * g2 composes two location lists as nesting g2 inside g1 does"""
         g1 = GridLocations(1, 1, 2, 2)

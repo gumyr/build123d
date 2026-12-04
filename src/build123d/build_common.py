@@ -124,9 +124,16 @@ logger = logging.getLogger("build123d")
 
 
 def _is_point(obj):
-    """Identify points as tuples of numbers"""
-    return isinstance(obj, tuple) and all(
-        isinstance(item, (int, float)) for item in obj
+    """Identify points as tuples of numbers or lists of two or three numbers"""
+    if isinstance(obj, tuple):
+        return all(isinstance(item, (int, float)) for item in obj)
+    return (
+        isinstance(obj, list)
+        and len(obj) in (2, 3)
+        and all(
+            isinstance(item, (int, float)) and not isinstance(item, bool)
+            for item in obj
+        )
     )
 
 
@@ -1517,7 +1524,7 @@ class Locations(LocationList):
                 local_locations.append(Location(point))
             elif isinstance(point, Vertex):
                 local_locations.append(Location(Vector(point)))
-            elif isinstance(point, tuple):
+            elif isinstance(point, (tuple, list)):
                 local_locations.append(Location(Vector(point)))
             elif isinstance(point, Plane):
                 local_locations.append(Location(point))
