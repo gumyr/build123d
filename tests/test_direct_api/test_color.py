@@ -51,6 +51,18 @@ def test_overload_name(color, expected):
 
 
 @pytest.mark.parametrize(
+    "name, expected",
+    [
+        pytest.param("gray50", (127 / 255, 127 / 255, 127 / 255, 1), id="gray50"),
+        pytest.param("orange3", (205 / 255, 133 / 255, 0, 1), id="orange3"),
+    ],
+)
+def test_overload_occt_name(name, expected):
+    """A name only OCCT/X11 defines gives its sRGB value like a CSS3 name"""
+    np.testing.assert_allclose(tuple(Color(name)), expected, 1e-5)
+
+
+@pytest.mark.parametrize(
     "color, expected",
     [
         pytest.param(Color(0.0, 1.0, 0.0), (0, 1, 0, 1), id="rgb"),
