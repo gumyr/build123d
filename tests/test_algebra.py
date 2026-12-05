@@ -869,6 +869,49 @@ class AlgebraTests(unittest.TestCase):
         longer = (line - Rectangle(6, 6)) + Line((5, 0), (5, 5))
         self.assertAlmostEqual(sum(edge.length for edge in longer.edges()), 9, 5)
 
+    def test_pieces_are_grouped_by_their_dimension(self):
+        box = Box(10, 10, 10)
+        apart = Pos(20, 0, 0) * Box(1, 1, 1)
+        for name, pieces, kind in (
+            ("Part less", box - Box(20, 20, 2), Part),
+            ("Solid less", box.solid() - Box(20, 20, 2), Part),
+            ("Shell less", box.shell() - Box(20, 20, 2), Sketch),
+            ("Sketch less", Rectangle(10, 10) - Rectangle(20, 2), Sketch),
+            (
+                "Wire less",
+                Polyline((0, 0), (4, 0), (4, 4)) - Pos(4, 0) * Circle(1),
+                Curve,
+            ),
+            ("Part plus", box + apart, Part),
+            ("Solid plus", box.solid() + apart, Part),
+            ("Sketch plus", Rectangle(1, 1) + Pos(5, 0) * Rectangle(1, 1), Sketch),
+        ):
+            with self.subTest(name):
+                self.assertIs(type(pieces), kind)
+                self.assertEqual(len(pieces), 2)
+        body = Box(10, 10, 10)
+        body -= Box(20, 20, 2)
+        body -= Cylinder(1, 20)
+        self.assertIs(type(body), Part)
+        self.assertEqual(len(body.solids()), 2)
+
+    def test_part_and_solids_is_a_part(self):
+        box = Box(10, 10, 10)
+        for name, tool in (
+            ("overlapping", Cylinder(2, 20)),
+            ("disjoint", Pos(100, 0, 0) * Box(1, 1, 1)),
+            ("touching", Pos(10, 0, 0) * Box(10, 10, 10)),
+            ("superset", Box(50, 50, 50)),
+            ("solid", Cylinder(2, 20).solid()),
+            ("list", [Cylinder(2, 20)]),
+            ("pieces", Box(10, 10, 10) - Box(20, 20, 2)),
+        ):
+            with self.subTest(tool=name):
+                self.assertIsInstance(box & tool, Part)
+        body = Box(10, 10, 10)
+        body &= Cylinder(2, 20)
+        self.assertIsInstance(body, Part)
+
     def test_3d_2d_minus(self):
         box = Box(1, 1, 1)
         rectangle = Rectangle(1, 1)
