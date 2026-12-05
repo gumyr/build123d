@@ -441,6 +441,14 @@ class Mixin3D(Shape[TOPODS]):
             new_shape = self._make_3d_result(fillet_builder.Shape())
             if not new_shape.is_valid:
                 raise Standard_Failure
+            # OCCT can return a fillet that passes its validity check although it
+            # closed a gap by giving one vertex a tolerance about as large as the
+            # fillet itself. Later operations on such a solid can crash or hang
+            # the kernel (issue #1621), so it is treated as a failed fillet.
+            if _max_vertex_tolerance(new_shape.wrapped) > max(
+                radius / 10, 10 * _max_vertex_tolerance(self.wrapped)
+            ):
+                raise Standard_Failure
         except (StdFail_NotDone, Standard_Failure) as err:
             details = ""
             try:
@@ -839,6 +847,17 @@ class Mixin3D(Shape[TOPODS]):
             Use :meth:`drawing_view` instead.
         """
         return self.drawing_view(viewport_origin, viewport_up, look_at, focus)
+
+
+def _max_vertex_tolerance(shape: TopoDS_Shape) -> float:
+    """The largest tolerance of the vertices of shape, 0.0 if it has none."""
+    largest = 0.0
+    explorer = TopExp_Explorer(shape, ta.TopAbs_VERTEX)
+    while explorer.More():
+        vertex = TopoDS.Vertex(explorer.Current())
+        largest = max(largest, BRep_Tool.Tolerance_s(vertex))
+        explorer.Next()
+    return largest
 
 
 def _fillet_failure_details(
