@@ -32,9 +32,11 @@ from build123d import (
     BuildLine,
     BuildSketch,
     CenterArc,
+    Circle,
     ConstrainedArcs,
     ConstrainedLines,
     Ellipse,
+    GridLocations,
     JernArc,
     Line,
     Locations,
@@ -43,9 +45,11 @@ from build123d import (
     RadiusArc,
     Rectangle,
     Sagitta,
+    Sketch,
     Spline,
     fillet,
     make_face,
+    offset,
 )
 
 RADIUS = 5  # fillet radius
@@ -181,3 +185,29 @@ def test_fillet_ellipse_cutout():
         fillet(vrts, RADIUS)
 
     _assert_valid_fillet(sk)
+
+
+def test_fillet_2d_skips_degenerate_tangent_arc():
+    """Fillet identical gaps when the tangency solver returns a degenerate arc.
+
+    Regresses #1625: for edges tangent at their shared vertex the OCCT 2D
+    tangency solver can return a degenerate circle tangent to both of them at
+    that vertex.  Its arcs - a zero-length one and the full circumference - must
+    be rejected in favour of the valid ones.
+    """
+    diameter = 14.7
+    cells = Sketch() + [
+        location * Circle(diameter / 2)
+        for location in GridLocations(diameter, diameter, 4, 2)
+    ]
+    grown = Sketch() + offset(cells, 1.2)
+    gaps = [
+        face
+        for face in (grown - cells).faces()
+        if face.inner_wires() and face.area < 40
+    ]
+
+    assert len(gaps) == 3
+    for face in gaps:
+        filleted = face.fillet_2d(0.2, face.vertices())
+        assert filleted.is_valid
