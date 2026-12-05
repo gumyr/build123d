@@ -217,6 +217,28 @@ class DimensionLineTestCase(unittest.TestCase):
         self.assertEqual(d_line.label_str, "100.00mm")
         self.assertEqual(len(d_line.faces()), 10)
 
+    def test_middle_label_skips_outer_places(self):
+        # #1609: no sketch and a middle label clear of the arrows, so
+        # only the middle label place is tried; a tight span tries all 3
+        orig_intersect = Sketch.intersect
+        calls = 0
+
+        def counting_intersect(*args, **kwargs):
+            nonlocal calls
+            calls += 1
+            return orig_intersect(*args, **kwargs)
+
+        Sketch.intersect = counting_intersect
+        try:
+            d_line = DimensionLine([(0, 0, 0), (100, 0, 0)], draft=metric)
+            self.assertEqual(calls, 1)
+            self.assertEqual(len(d_line.faces()), 10)
+            calls = 0
+            DimensionLine([(0, 0, 0), (10, 0, 0)], draft=metric)
+            self.assertEqual(calls, 3)
+        finally:
+            Sketch.intersect = orig_intersect
+
     def test_three_points(self):
         with self.assertRaises(ValueError):
             DimensionLine([(0, 0, 0), (50, 0, 0), (50, 50, 0)], draft=metric)
