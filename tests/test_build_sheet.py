@@ -3867,6 +3867,230 @@ class TestCornerRelief(unittest.TestCase):
             )
 
 
+class TestCornerFill(unittest.TestCase):
+    """Closing the corner that flanges built up beside each other leave open."""
+
+    GAP = 0.15 * sqrt(2)  # what the tray's flange gaps leave between its walls
+
+    @staticmethod
+    def wall_ends(bs: BuildSheet) -> ShapeList[Edge]:
+        """The upright ends of the tray's upper walls, two at each corner."""
+        return bs.rims().filter_by(Axis.Z).filter_by(lambda e: e.center().Z > 30)
+
+    @classmethod
+    def stepped_tray(
+        cls, long_step: float = 20, short_step: float = 50, angle: float = 90
+    ) -> BuildSheet:
+        """A tray whose walls step outward half way up, by more at its ends
+        than along its sides, which leaves every corner open above the step."""
+        with BuildSheet(thickness=1.5, bend_radius=1.5) as bs:
+            with BuildSketch():
+                Rectangle(97, 197)
+            flange(bs.rims(), 25, gaps=-0.9 * bs.bend_radius)
+            corners = bs.flats().filter_by(Axis.Z).vertices()
+            corner_relief(
+                corners.filter_by(Convexity.CONVEX),
+                relief_type=ReliefType.CONSTANT_WIDTH,
+                depth=3,
+            )
+            for axis, step in ((Axis.Y, long_step), (Axis.X, short_step)):
+                rims = bs.rims().filter_by(axis)
+                jog(
+                    rims.filter_by(lambda e: abs(e.center().Z - 26.5) < 1e-6),
+                    -step,
+                    angle=angle,
+                    length=25,
+                )
+        return bs
+
+    @classmethod
+    def filled(cls, *args, **kwargs) -> tuple[Shell, Shell, BuildSheet]:
+        """The tray before and after its corners are filled."""
+        bs = cls.stepped_tray(*args)
+        before = bs.sheet_local
+        with bs:
+            corner_fill(cls.wall_ends(bs), **kwargs)
+        return before, bs.sheet_local, bs
+
+    @staticmethod
+    def across_the_corner(sheet: Shell) -> list[tuple[Face, Face]]:
+        """The faces of the +X and +Y sides that face each other, level by level."""
+        long_side = [
+            f for f in sheet.faces() if f.center().X > 50 and abs(f.center().Y) < 1
+        ]
+        short_side = [
+            f for f in sheet.faces() if f.center().Y > 100 and abs(f.center().X) < 1
+        ]
+        return [
+            (face, other)
+            for face in long_side
+            for other in short_side
+            if face.geom_type == other.geom_type
+            and abs(face.center().Z - other.center().Z) < 0.5
+        ]
+
+    def test_the_flange_gap_carries_on_up_the_corner(self):
+        before, after, bs = self.filled()
+        # the opening above the step is as wide as the steps themselves
+        self.assertGreater(
+            max(a.distance_to(b) for a, b in self.across_the_corner(before)), 20
+        )
+        pairs = self.across_the_corner(after)
+        self.assertEqual(len(pairs), 4)  # two bends, the step and the upper wall
+        for face, other in pairs:
+            self.assertAlmostEqual(face.distance_to(other), self.GAP, 5)
+        # every face only grew: nothing was added to or taken from the sheet
+        self.assertEqual(len(after.faces()), len(before.faces()))
+        self.assertGreater(after.area, before.area)
+        self.assertTrue(after.is_valid)
+
+    def test_steps_of_different_widths_meet_on_the_diagonal(self):
+        _, after, _ = self.filled()
+        step = next(
+            face
+            for face, _ in self.across_the_corner(after)
+            if face.geom_type == GeomType.PLANE and abs(face.normal_at().Z) > 0.5
+        )
+        # from where the inner fold lines cross, (53, 103), to where the outer
+        # ones do, (68.5, 148.5) - and its mirror image at the step's other end
+        for diagonal in (Vector(15.5, 45.5), Vector(15.5, -45.5)):
+            slanted = [
+                edge
+                for edge in step.edges()
+                if edge.tangent_at().cross(diagonal).length < 1e-6
+            ]
+            self.assertEqual(len(slanted), 1)
+
+    def test_a_filled_tray_unfolds_and_thickens(self):
+        _, after, bs = self.filled()
+        flat, _ = unfold(after, sheet_parameters=bs.sheet_parameters)
+        self.assertEqual(len(flat.faces()), len(after.faces()))
+        self.assertTrue(flat.is_valid)
+        part = materialize(bs)
+        self.assertTrue(part.is_valid)
+        self.assertEqual(len(part.solids()), 1)
+
+    def test_a_gap_can_be_given(self):
+        _, after, _ = self.filled(gap=1.0)
+        for face, other in self.across_the_corner(after):
+            if face.geom_type == GeomType.PLANE:
+                self.assertAlmostEqual(face.distance_to(other), 1.0, 5)
+
+    def test_corners_are_filled_one_pair_of_edges_at_a_time(self):
+        before, after, _ = self.filled()
+        bs = self.stepped_tray()
+        with bs:
+            ends = self.wall_ends(bs)
+            corner_fill(ends.filter_by(lambda e: e.center().X > 0 and e.center().Y > 0))
+        self.assertAlmostEqual(
+            4 * (bs.sheet_local.area - before.area), after.area - before.area, 4
+        )
+
+    def test_the_ends_of_the_steps_fill_only_up_to_the_steps(self):
+        bs = self.stepped_tray()
+        with bs:
+            steps = bs.rims().filter_by(Plane.XY)
+            corner_fill(steps.filter_by(lambda e: abs(e.center().Z - 29.5) < 1e-6))
+        for face, other in self.across_the_corner(bs.sheet_local):
+            if face.center().Z < 29.6:  # the step and the bend below it
+                self.assertAlmostEqual(face.distance_to(other), self.GAP, 5)
+            else:  # the bend above the step and the upper wall stay open
+                self.assertGreater(face.distance_to(other), 20)
+
+    def test_algebra_mode(self):
+        before, after, _ = self.filled()
+        parameters = SheetMetalParameters(thickness=1.5, bend_radius=1.5)
+        sheet = flange(
+            Rectangle(97, 197).edges(), 25, gaps=-1.35, sheet_parameters=parameters
+        )
+        for axis, step in ((Axis.Y, 20), (Axis.X, 50)):
+            rims = sheet.rims().filter_by(axis)
+            sheet = jog(
+                rims.filter_by(lambda e: abs(e.center().Z - 26.5) < 1e-6),
+                -step,
+                length=25,
+                sheet_parameters=parameters,
+            )
+        ends = sheet.rims().filter_by(Axis.Z).filter_by(lambda e: e.center().Z > 30)
+        result = corner_fill(ends)
+        self.assertIsInstance(result, Shell)
+        self.assertAlmostEqual(result.area - sheet.area, after.area - before.area, 4)
+
+    def test_inclined_steps_meet_along_their_hip(self):
+        _, after, bs = self.filled(20, 20, 60)
+        pairs = self.across_the_corner(after)
+        self.assertEqual(len(pairs), 4)
+        for face, other in pairs:
+            self.assertAlmostEqual(face.distance_to(other), self.GAP, 5)
+        self.assertTrue(materialize(bs).is_valid)
+
+    def test_sides_that_step_through_different_heights_are_refused(self):
+        # inclined steps of different widths end at different heights, so the
+        # fold lines either side of the corner no longer meet
+        bs = self.stepped_tray(20, 30, 45)
+        with bs, self.assertRaisesRegex(ValueError, "same heights"):
+            corner_fill(self.wall_ends(bs))
+
+    def test_edges_that_do_not_face_each_other_are_refused(self):
+        bs = self.stepped_tray()
+        with bs:
+            ends = self.wall_ends(bs)
+            with self.assertRaisesRegex(ValueError, "face exactly one other"):
+                corner_fill(ends[:3])  # one end is left without its partner
+            with self.assertRaisesRegex(ValueError, "face exactly one other"):
+                # the top rims run along the fold lines and are not ends
+                corner_fill(bs.rims().filter_by(Plane.XY).group_by(Axis.Z)[-1])
+            with self.assertRaisesRegex(ValueError, "face exactly one other"):
+                # the flanges off the base have nothing below them to carry on
+                corner_fill(bs.rims().filter_by(Axis.Z).group_by(Axis.Z)[0])
+            with self.assertRaisesRegex(ValueError, "gap must be positive"):
+                corner_fill(ends, gap=0)
+
+    def test_only_the_free_edges_of_flats_are_taken(self):
+        bs = self.stepped_tray()
+        with bs:
+            with self.assertRaisesRegex(ValueError, "at least one pair"):
+                corner_fill([])
+            with self.assertRaisesRegex(ValueError, "takes only Edges"):
+                corner_fill([self.wall_ends(bs)[0], bs.flats()[0]])
+            with self.assertRaisesRegex(ValueError, "free edges of flats"):
+                # the ends of the bends are free, but not edges of a flat
+                corner_fill(bs.bends().edges().filter_by(GeomType.CIRCLE)[:2])
+            with self.assertRaisesRegex(ValueError, "free edges of flats"):
+                corner_fill(bs.fold_lines()[:2] or bs.bends()[0].edges())
+
+    def test_flanges_whose_ends_are_not_parallel_need_a_gap(self):
+        # a mitered wall end leaves a gap that widens up the corner, so there
+        # is no one gap to carry on above it
+        with BuildSheet(thickness=1.5, bend_radius=1.5) as bs:
+            with BuildSketch():
+                Rectangle(97, 197)
+            flange(bs.rims(), 25, gaps=2)
+            wall_top = bs.rims().filter_by(Axis.Y).sort_by(Axis.X)[-1]
+            miter(wall_top.vertices().sort_by(Axis.Y)[-1], 20)
+            for axis, step in ((Axis.Y, 20), (Axis.X, 50)):
+                rims = bs.rims().filter_by(axis)
+                jog(
+                    rims.filter_by(lambda e: abs(e.center().Z - 26.5) < 1e-6),
+                    -step,
+                    length=25,
+                )
+            ends = self.wall_ends(bs).filter_by(
+                lambda e: e.center().X > 0 and e.center().Y > 0
+            )
+            with self.assertRaisesRegex(ValueError, "not parallel.*give a gap"):
+                corner_fill(ends)
+            corner_fill(ends, gap=1)
+        self.assertTrue(bs.sheet_local.is_valid)
+        walls = [
+            face
+            for face in bs.flats()
+            if face.center().Z > 35 and face.center().X > 0 and face.center().Y > 0
+        ]
+        self.assertEqual(len(walls), 2)
+        self.assertAlmostEqual(walls[0].distance_to(walls[1]), 1, 5)
+
+
 class TestBendRelief(unittest.TestCase):
     """Relief where a bend ends inside the sheet."""
 

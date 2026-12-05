@@ -2193,6 +2193,399 @@ def _cut_corner_relief(
     return result
 
 
+def corner_fill(
+    edges: Edge | list[Edge] | None = None,
+    gap: float | None = None,
+) -> Shell:
+    """Close the open corner between two flanges built up beside each other.
+
+    Two flanges off neighbouring edges of a face meet at its corner, and a
+    negative ``gaps`` closes them there. Whatever is built on from their rims -
+    a jog, a second flange - is no wider than the wall it comes from, so where
+    it steps outward the corner opens again, and a gap on the jog cannot close
+    it: the opening is nothing at the first bend and widens across the step.
+    ``corner_fill`` widens each side into the opening until the two meet,
+    ``gap`` apart.
+
+    Select the two free ends that face each other across the corner, one on
+    each side: the ends of the topmost flats to close, which are among the
+    sheet's ``rims()``. Any number of corners can be filled at once, and the
+    edges are paired by the corner they face each other across. Each side is
+    followed from its edge down through its bends to the flanges that come off
+    a common face. Every flat and bend above those two flanges is filled; the
+    flanges themselves, and the bends they fold from, are left as they are.
+    The two sides must be built of the same sequence of flats and bends.
+
+    Walls - flats in different planes - are each run up to the line their
+    planes meet on. Flats in one plane, as the steps of two jogs are, meet on
+    the line from the corner their inner fold lines make to the corner their
+    outer ones make, so steps of different widths meet on a diagonal that is
+    not at 45 degrees. A bend ends on the plane through the ends of the flats
+    either side of it. Every face only grows within its own surface, so the
+    sheet unfolds as before, and the two sides lie apart on the blank.
+
+    Args:
+        edges: The free ends of the flats to close, two for each corner.
+        gap: Clearance left between the two sides, measured across the cut.
+            Defaults to the gap the part already has: the distance between the
+            ends of the two flanges the sides are built on, which then carries
+            on unchanged up to the selected edges.
+
+    Returns:
+        Shell: The updated reference Shell.
+    """
+    context: BuildSheet | None = BuildSheet._get_context("corner_fill")
+    edge_list = [edge for edge in flatten_sequence(edges) if edge is not None]
+    validate_inputs(context, "corner_fill", edge_list)
+
+    if not edge_list:
+        raise ValueError("corner_fill requires at least one pair of edges")
+    if not all(isinstance(edge, Edge) for edge in edge_list):
+        raise ValueError("corner_fill takes only Edges")
+    if gap is not None and (not isinstance(gap, (int, float)) or gap <= 0):
+        raise ValueError(
+            "gap must be positive - sides that touch are sewn together and the "
+            "sheet can no longer be unfolded"
+        )
+
+    # a fresh wrapper, so the record of the rebuilt faces starts from this sheet
+    target = Shell(_owning_shell(context, edge_list, "corner_fill edges").wrapped)
+    runs = [_fill_runs(target, edge) for edge in edge_list]
+    corners: list[tuple[_FillSide, _FillSide]] = []
+    paired = [0] * len(edge_list)
+    for first, second in combinations(range(len(edge_list)), 2):
+        corner = _fill_corner(
+            target, (edge_list[first], runs[first]), (edge_list[second], runs[second])
+        )
+        if corner is not None:
+            corners.append(corner)
+            paired[first] += 1
+            paired[second] += 1
+    if any(count != 1 for count in paired):
+        raise ValueError(
+            "each corner_fill edge must face exactly one other across an open "
+            "corner - the two are the ends of flats built up, through the same "
+            "sequence of bends, from flanges off neighbouring edges of one face"
+        )
+
+    # every face is rebuilt once, however many of its ends are filled: a wall
+    # between two corners grows at both
+    reach = target.bounding_box().diagonal
+    grown: list[tuple[Face, list[tuple[Edge, Vector]], list[tuple[Vector, Vector]]]]
+    grown = []
+    for sides in corners:
+        for face, end, out, point, normal in _fill_cuts(*sides, gap):
+            entry = next((item for item in grown if item[0].is_same(face)), None)
+            if entry is None:
+                entry = (face, [], [])
+                grown.append(entry)
+            entry[1].append((end, out))
+            entry[2].append((point, normal))
+
+    replacements: dict[Face, Face] = {}
+    for face, ends, cuts in grown:
+        filled = _fill_grow(face, ends, reach)
+        for point, normal in cuts:
+            kept = _fold_pieces(filled, point, normal, False)
+            if len(kept) != 1:
+                raise ValueError("the fill cuts a face of the corner into pieces")
+            filled = kept[0]
+        replacements[face] = _orient_face(filled, face.normal_at(face.center()))
+    return _publish(context, _replace_relief_faces(target, replacements))
+
+
+@dataclass(frozen=True)
+class _FillSide:
+    """One side of a corner to fill: a flange and what is built up from it.
+
+    The faces run from the selected flat down, flat and bend by turns, to the
+    bend the flange folds from, so the last two are that flange and its bend -
+    which are left alone - and everything before them is filled.
+    """
+
+    faces: list[Face]
+    ends: list[Edge]  # each face's free end at the corner
+    folds: list[Edge]  # the fold line between each face and the next
+    out: Vector  # along the fold lines, out of the ends at the corner
+
+
+def _fill_runs(shell: Shell, edge: Edge) -> list[list[Face]]:
+    """The runs of flats and bends a free edge of a flat may be the end of.
+
+    One for each bend of the flat: from the flat through the bend and on, flat
+    and bend by turns across fold lines parallel to the first, for as far as
+    that goes. Which run a corner uses, and where on it the corner's common
+    face lies, is settled by the run on the other side of the corner.
+    """
+    beside = _neighbours(edge, shell)
+    if len(beside) != 1 or beside[0].geom_type != GeomType.PLANE:
+        raise ValueError(
+            "corner_fill edges must be free edges of flats - select them from "
+            "the sheet's rims()"
+        )
+    runs = []
+    for fold in beside[0].edges().filter_by(GeomType.LINE):
+        along = fold.tangent_at()
+        run = [beside[0]]
+        onward = _neighbours(fold, shell, GeomType.CYLINDER)
+        while onward:
+            run.append(onward[0])
+            onward = [
+                face
+                for line in run[-1].edges().filter_by(GeomType.LINE)
+                if line.tangent_at().cross(along).length < TOLERANCE
+                for face in _neighbours(line, shell)
+                if face.geom_type != run[-1].geom_type
+                and not any(face.is_same(seen) for seen in run)
+            ]
+        if len(run) > 1:
+            runs.append(run)
+    return runs
+
+
+def _fill_corner(
+    shell: Shell,
+    first: tuple[Edge, list[list[Face]]],
+    second: tuple[Edge, list[list[Face]]],
+) -> tuple[_FillSide, _FillSide] | None:
+    """The two sides of the corner a pair of edges face each other across.
+
+    None where they do not: the runs they end must reach a common face after
+    the same number of bends, with something above the flanges off that face
+    to fill, and each side has to be heading for the other's flange.
+    """
+    for run, other_run in ((a, b) for a in first[1] for b in second[1]):
+        shared = next(
+            (
+                index
+                for index, (face, other) in enumerate(zip(run, other_run))
+                if face.is_same(other)
+            ),
+            None,
+        )
+        if shared is None or shared < 4:
+            continue
+        sides: list[_FillSide] = []
+        for edge, faces in ((first[0], run[:shared]), (second[0], other_run[:shared])):
+            folds = [
+                next(
+                    line
+                    for line in upper.edges().filter_by(GeomType.LINE)
+                    if any(line.is_same(other) for other in lower.edges())
+                )
+                for upper, lower in zip(faces, faces[1:])
+            ]
+            along = folds[0].tangent_at()
+            if (
+                edge.geom_type == GeomType.LINE
+                and edge.tangent_at().cross(along).length < TOLERANCE
+            ):
+                continue  # a rim along the fold lines is not an end
+            reach = (edge.position_at(0.5) - faces[0].center()).dot(along)
+            out = along if reach > 0 else -along
+            ends = [edge]
+            for face in faces[1:]:
+                free = [
+                    candidate
+                    for candidate in face.edges()
+                    if len(_neighbours(candidate, shell)) == 1
+                    and not (
+                        candidate.geom_type == GeomType.LINE
+                        and candidate.tangent_at().cross(along).length < TOLERANCE
+                    )
+                ]
+                if free:
+                    ends.append(ShapeList(free).sort_by(Axis((0, 0, 0), out))[-1])
+            if len(ends) == len(faces):
+                sides.append(_FillSide(faces, ends, folds, out))
+        if len(sides) != 2:
+            continue
+        # each side's end has to be short of the other side's flange, and on
+        # its way to it: the far ends of the same two walls are not
+        for side, other_side in ((sides[0], sides[1]), (sides[1], sides[0])):
+            wall = other_side.faces[-2]
+            normal = wall.normal_at(wall.center())
+            closing = side.out.dot(normal)
+            start = side.ends[0].position_at(0.5)
+            if (
+                abs(closing) < TOLERANCE
+                or (wall.center() - start).dot(normal) / closing < -TOLERANCE
+            ):
+                break
+        else:
+            return sides[0], sides[1]
+    return None
+
+
+def _fill_cuts(
+    first: _FillSide, second: _FillSide, gap: float | None
+) -> list[tuple[Face, Edge, Vector, Vector, Vector]]:
+    """Where each face of a corner's two sides is to end once it is filled.
+
+    For every face to fill: the face, its free end and the direction to grow
+    it in, and the plane to cut it back to - a point on it and its normal,
+    which points off the part.
+
+    The flats are settled first, in pairs across the corner. Two in different
+    planes each stop short of the line the planes meet on, by as much as puts
+    their ends ``gap`` apart; two in one plane stop half of ``gap`` either
+    side of the line joining the corners their fold lines make. A bend then
+    ends on the plane through where the flats either side of it end on its
+    two fold lines, square to the face the flanges come off, so the faces of
+    a side stay joined along the whole of each fold line.
+    """
+    sides = (first, second)
+    if gap is None:
+        walls = [side.ends[-2] for side in sides]
+        if (
+            any(wall.geom_type != GeomType.LINE for wall in walls)
+            or walls[0].tangent_at().cross(walls[1].tangent_at()).length > TOLERANCE
+        ):
+            raise ValueError(
+                "the ends of the flanges this corner is built on are not parallel, "
+                "so they leave no single gap to carry on - give a gap"
+            )
+        # ends that touched would be sewn, and the sides share a face too soon
+        gap = walls[0].distance_to(walls[1])
+    count = len(first.faces) - 2
+    upright = first.out.cross(second.out).normalized()
+
+    def line(edge: Edge) -> Axis:
+        return Axis(edge.position_at(0), edge.tangent_at())
+
+    def meeting(one: Axis, other: Axis) -> Vector:
+        point = one.intersect(other)
+        if not isinstance(point, Vector):
+            raise ValueError(
+                "the fold lines either side of the corner do not meet - the two "
+                "sides have to step through the same heights to be filled up to "
+                "each other"
+            )
+        return point
+
+    def far_rim(side: _FillSide) -> Axis:
+        """The long edge of a side's top flat furthest from its fold line."""
+        start, along = side.folds[0].position_at(0), side.folds[0].tangent_at()
+        return line(
+            max(
+                (
+                    edge
+                    for edge in side.faces[0].edges().filter_by(GeomType.LINE)
+                    if edge.tangent_at().cross(along).length < TOLERANCE
+                ),
+                key=lambda edge: (edge.position_at(0) - start).cross(along).length,
+            )
+        )
+
+    # Fold line by fold line the two sides have to come to the same corner,
+    # or a face of one would be filled up to a face it never reaches
+    joints = [
+        meeting(line(fold), line(other))
+        for fold, other in zip(first.folds[:count], second.folds[:count])
+    ]
+    # each flat's new end: a point on it, its heading, and the way off the flat
+    ends: tuple[dict[int, tuple[Vector, Vector, Vector]], ...] = ({}, {})
+    for level in range(0, count, 2):
+        flats = [side.faces[level] for side in sides]
+        normals = [flat.normal_at(flat.center()) for flat in flats]
+        ridge = normals[0].cross(normals[1])
+        if ridge.length > TOLERANCE:
+            heading = ridge.normalized()
+            into = [
+                heading.cross(normal)
+                * (1 if heading.cross(normal).dot(out) < 0 else -1)
+                for normal, out in zip(normals, (first.out, second.out))
+            ]
+            back = gap / (into[0] - into[1]).length
+            for index in (0, 1):
+                ends[index][level] = (
+                    joints[level] + into[index] * back,
+                    heading,
+                    -into[index],
+                )
+            continue
+        # parallel flats both hold the joint, so they lie in one plane
+        inner = joints[level]
+        outer = joints[level - 1] if level else meeting(far_rim(first), far_rim(second))
+        heading = (outer - inner).normalized()
+        for index, side in enumerate(sides):
+            across = heading.cross(normals[index])
+            if across.dot(side.out) < 0:
+                across = -across
+            ends[index][level] = (inner - across * gap / 2, heading, across)
+
+    def crossing(index: int, level: int, fold: Edge) -> Vector:
+        """Where a flat's new end crosses one of its fold lines."""
+        point, heading, _ = ends[index][level]
+        return meeting(Axis(point, heading), line(fold))
+
+    cuts: list[tuple[Face, Edge, Vector, Vector, Vector]] = []
+    for index, side in enumerate(sides):
+        for level in range(count):
+            if level % 2 == 0:
+                point, _, across = ends[index][level]
+                cuts.append(
+                    (side.faces[level], side.ends[level], side.out, point, across)
+                )
+                continue
+            high = crossing(index, level - 1, side.folds[level - 1])
+            if level + 1 < count:
+                low = crossing(index, level + 1, side.folds[level])
+            else:  # the flange below is not filled, so the bend starts at its end
+                low = max(
+                    (side.folds[level].position_at(end) for end in (0, 1)),
+                    key=side.out.dot,
+                )
+            normal = (high - low).cross(upright)
+            if normal.length < TOLERANCE:
+                raise ValueError(
+                    "a bend of the corner folds straight back over itself, so "
+                    "there is no plane to end it on"
+                )
+            normal = normal.normalized() * (1 if normal.dot(side.out) > 0 else -1)
+            cuts.append((side.faces[level], side.ends[level], side.out, low, normal))
+    return cuts
+
+
+def _fill_grow(face: Face, ends: list[tuple[Edge, Vector]], reach: float) -> Face:
+    """A flat or bend carried on past some of its ends, within its own surface.
+
+    Each end is given with the direction to carry it in, along the fold lines,
+    and is swept ``reach`` that way: a flat's in its plane, and a bend's in
+    its development, where along the fold lines is along the cylinder's axis
+    and the swept end joins the bend by a planar boolean before the whole goes
+    back onto the cylinder.
+    """
+    if face.geom_type == GeomType.PLANE:
+        normal = face.normal_at(face.center())
+        added = [
+            _orient_face(Face.extrude(end, out * reach), normal) for end, out in ends
+        ]
+        pieces = _planar_pieces(face.fuse(*added))
+    else:
+        developed, edge_map = face.uv_face_with_map
+        upward = developed.normal_at(developed.center())
+        added = []
+        for end, out in ends:
+            flat_end = next(
+                image for source, image in edge_map.values() if source.is_same(end)
+            )
+            u_value, v_value = face.param_at_point(
+                end.position_at(0.5), normalize=False
+            )
+            rate = face.derivative_at(u_value, v_value, 0, 1, normalize=False)
+            step = reach * out.dot(rate) / rate.dot(rate)
+            added.append(
+                _orient_face(Face.extrude(flat_end, Vector(0, step, 0)), upward)
+            )
+        pieces = [
+            _onto_surface(face, piece) for piece in _faces_of(developed.fuse(*added))
+        ]
+    if len(pieces) != 1:
+        raise ValueError("a face of the corner could not be carried on past its end")
+    return pieces[0]
+
+
 @overload
 def bend_relief(
     bends: Face | list[Face] | None = None,

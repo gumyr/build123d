@@ -258,6 +258,7 @@ __all__ = [
     "bend_relief",
     "bounding_box",
     "chamfer",
+    "corner_fill",
     "corner_relief",
     "draft",
     "extrude",
