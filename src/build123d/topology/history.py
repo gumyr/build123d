@@ -55,7 +55,7 @@ from OCP.collections import (
 )
 from typing_extensions import Self
 
-from .kernel import list_shapes
+from build123d.kernel import list_shapes
 
 # The sub-shape types BRepTools_History records; wires, shells and compounds
 # are containers and are not tracked

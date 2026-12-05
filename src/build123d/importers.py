@@ -167,11 +167,11 @@ def import_step(filename: PathLike | str | bytes) -> Compound:
     def get_name(label: TDF_Label) -> str:
         """Extract name and format"""
         name = ""
-        std_name = TDataStd_Name()
-        if label.IsAttribute(TDataStd_Name.GetID_s()) and label.FindAttribute(
-            TDataStd_Name.GetID_s(), std_name
-        ):
-            name = TCollection_AsciiString(std_name.Get()).ToCString()
+        if label.IsAttribute(TDataStd_Name.GetID_s()):
+            std_name = TDataStd_Name()
+            found = label.FindAttribute(TDataStd_Name.GetID_s(), std_name)
+            if found:
+                name = TCollection_AsciiString(std_name.Get()).ToCString()
         # Control characters are dropped. A "/" separates the levels of a
         # label path, in the viewer's object tree as in an assembly, so a
         # label cannot hold one; other punctuation is kept so that labels
