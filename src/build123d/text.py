@@ -29,6 +29,7 @@ from OCP.Font import (
     Font_FA_Italic,
     Font_FA_Regular,
     Font_FontMgr,
+    Font_StrictLevel_Strict,
     Font_SystemFont,
 )
 from OCP.TCollection import TCollection_AsciiString
@@ -79,6 +80,9 @@ class FontManager:
         )
     ]
 
+    # Set once register_system_fonts() has run in this process
+    _system_fonts_registered = False
+
     def __init__(self):
         """Initialize FontManager
 
@@ -97,9 +101,9 @@ class FontManager:
         aliases = [aliases.Value(i).ToCString() for i in range(1, aliases.Length() + 1)]
 
         if "singleline" not in aliases:
-            if platform.system() == "Windows":  # pragma: no cover
-                # OCCT doesnt add user fonts on Windows
-                self.register_system_fonts()
+            # OCCT indexes the system fonts itself. The full Windows scan, which
+            # adds the user font folder, waits for a miss in find_font or for
+            # available_fonts.
 
             working_path = os.path.dirname(os.path.abspath(__file__))
             for font in self.bundled_fonts:
@@ -115,6 +119,9 @@ class FontManager:
 
     def available_fonts(self) -> list[FontInfo]:
         """Get list of available fonts by name and available styles (also called aspects)"""
+
+        if platform.system() == "Windows" and not FontManager._system_fonts_registered:
+            self.register_system_fonts()  # pragma: no cover
 
         font_aspects = {
             "REGULAR": Font_FA_Regular,
@@ -140,7 +147,17 @@ class FontManager:
 
     def find_font(self, name: str, style: FontStyle) -> Font_SystemFont:
         """Find font in FontManager library by name and style"""
-        return self.manager.FindFont(TCollection_AsciiString(name), FONT_ASPECT[style])
+        font_name = TCollection_AsciiString(name)
+        if (
+            platform.system() == "Windows"
+            and not FontManager._system_fonts_registered
+            and self.manager.FindFont(
+                font_name, Font_StrictLevel_Strict, FONT_ASPECT[style], False
+            )
+            is None
+        ):
+            self.register_system_fonts()  # pragma: no cover
+        return self.manager.FindFont(font_name, FONT_ASPECT[style])
 
     def register_font(
         self, path: str, override: bool = False, single_stroke: bool = False
@@ -195,6 +212,7 @@ class FontManager:
     def register_system_fonts(self):
         """Runner to (re)inititalize the OCCT FontMgr font list since user folder is
         missing on Windows and some fonts may not be imported correctly."""
+        FontManager._system_fonts_registered = True
 
         if platform.system() == "Windows":  # pragma: no cover
             user = os.getlogin()
