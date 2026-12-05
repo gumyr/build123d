@@ -117,9 +117,11 @@ plate = Box(20, 20, 2) - holes  # all four cut in one step
 assert isinstance(plate, Part)
 assert len(plate.faces().filter_by(GeomType.CYLINDER)) == 4
 
-# pieces that do not touch come back grouped in a plain Compound
+# pieces that do not touch are grouped in one Part, as are the pieces of a cut
 apart = Box(1, 1, 1) + Pos(5, 0, 0) * Box(1, 1, 1)
-assert type(apart) is Compound and len(apart.solids()) == 2
+assert type(apart) is Part and len(apart.solids()) == 2
+halves = Box(4, 4, 4) - Box(6, 6, 1)
+assert type(halves) is Part and len(halves.solids()) == 2
 
 # ---------------------------------------------------------------------------
 # many objects at once is much faster

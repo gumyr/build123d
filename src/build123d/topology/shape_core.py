@@ -3243,15 +3243,15 @@ class Shape(NodeMixin, Generic[TOPODS]):
         """
         args = list(args)
         tools = list(tools)
-        # Find the highest order class from all the inputs Solid > Vertex. What
-        # is cut away takes no part: a cut leaves a shape of the kind cut from
+        # Find the highest order input Compound > Solid > Vertex. What is cut
+        # away takes no part: a cut leaves a shape of the kind cut from
         sources = [self] + args
         if not isinstance(operation, BRepAlgoAPI_Cut):
             sources += tools
-        order_dict = {
-            type(s): type(s).order for s in sources if hasattr(type(s), "order")
-        }
-        highest_order = sorted(order_dict.items(), key=lambda item: item[1])[-1]
+        decider = sorted(
+            (s for s in sources if hasattr(type(s), "order")),
+            key=lambda s: type(s).order,
+        )[-1]
 
         # The base of the operation
         base = args[0] if isinstance(args, (list, tuple)) else args
@@ -3327,19 +3327,18 @@ class Shape(NodeMixin, Generic[TOPODS]):
         if isinstance(topo_result, TopoDS_Compound):
             topo_result = unwrap_topods_compound(topo_result, True)
 
-        if isinstance(topo_result, TopoDS_Compound) and highest_order[1] != 4:
+        if isinstance(topo_result, TopoDS_Compound):
             results = ShapeList(
-                highest_order[0].cast(s)
-                for s in get_top_level_topods_shapes(topo_result)
+                type(decider).cast(s) for s in get_top_level_topods_shapes(topo_result)
             )
             for result in results:
                 base.copy_attributes_to(result, ["wrapped", "_NodeMixin__children"])
                 result._made_by(history)
-            result = Shape.make_composite(results, highest_order[1])
+            result = Shape.make_composite(results, decider._dim)
             base.copy_attributes_to(result, ["wrapped", "_NodeMixin__children"])
             return result._made_by(history)
 
-        result = highest_order[0].cast(topo_result)
+        result = type(decider).cast(topo_result)
         base.copy_attributes_to(result, ["wrapped", "_NodeMixin__children"])
         return result._made_by(history)
 

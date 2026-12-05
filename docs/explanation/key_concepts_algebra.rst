@@ -92,8 +92,11 @@ Nor can different dimensions be added, since a sketch is turned into a part by
 an operation such as ``extrude``, not by arithmetic.
 
 When the pieces being added do not touch, there is nothing to join them into
-one, so they come back grouped in a plain ``Compound``, which holds both and
-can be selected from and measured like any shape.
+one, so they come back grouped, and the same happens when a cut leaves several
+pieces. The group is of the pieces' dimension: solids are grouped in a
+``Part``, faces in a ``Sketch`` and edges in a ``Curve``, so a result in pieces
+is the same kind of object as one in a single piece, and can be selected from
+and measured like any shape.
 
 The operators also accept a list, and apply it in one step:
 

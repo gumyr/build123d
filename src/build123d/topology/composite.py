@@ -58,7 +58,7 @@ import copy
 from collections.abc import Iterable, Iterator, Sequence
 from itertools import combinations
 from os import PathLike, fspath
-from typing import ClassVar
+from typing import ClassVar, overload
 from typing_extensions import Self, deprecated
 
 from bd_materials import FinishedMaterial
@@ -600,7 +600,7 @@ class Compound(Mixin3D[TopoDS_Compound]):
         """Cut other to self `-` operator"""
         difference = Shape.__sub__(self, other)
         if not isinstance(difference, Compound):
-            difference = Shape.make_composite([difference])
+            difference = Shape.make_composite([difference], self._dim)
         self.copy_attributes_to(difference, ["wrapped", "_NodeMixin__children"])
 
         return difference
@@ -1099,6 +1099,12 @@ class Sketch(Compound):
     def __iadd__(self, other: None | Shape | Joint | Iterable[Shape | Joint]) -> Sketch:
         return self + other
 
+    def __sub__(self, other: None | Shape | Iterable[Shape]) -> Sketch:
+        """Cut other to self `-` operator"""
+        difference = super().__sub__(other)
+        assert isinstance(difference, Sketch)
+        return difference
+
 
 class Part(Compound):
     """A Compound containing 3D objects - aka Solids"""
@@ -1113,6 +1119,20 @@ class Part(Compound):
 
     def __iadd__(self, other: None | Shape | Joint | Iterable[Shape | Joint]) -> Part:
         return self + other
+
+    @overload
+    def __and__(self, other: Part | Solid | Iterable[Part | Solid]) -> Part: ...
+    @overload
+    def __and__(self, other: Shape | Iterable[Shape]) -> Compound: ...
+    def __and__(self, other):  # pylint: disable=useless-parent-delegation
+        """Intersect other to self `&` operator"""
+        return super().__and__(other)
+
+    def __sub__(self, other: None | Shape | Iterable[Shape]) -> Part:
+        """Cut other to self `-` operator"""
+        difference = super().__sub__(other)
+        assert isinstance(difference, Part)
+        return difference
 
 
 Shape.register_composite_factory(None, Compound)
