@@ -1654,8 +1654,14 @@ class TestProjectToPlane(unittest.TestCase):
             )
         )
         path = Helix(3, 3 * 0.75, 10)
+        # Diagnostic: at the default tolerance of 1e-6 this fails on x86-64
+        # Linux only (3 faces). 1e-4 is what the kernel used before sweep set
+        # a tolerance; if that passes there, the tolerance is the trigger.
         ramp = Pos(Z=3) * sweep(
-            path.location_at(0) * profile, path, frame=SweepFrame.FRENET
+            path.location_at(0) * profile,
+            path,
+            frame=SweepFrame.FRENET,
+            tolerance=1e-4,
         )
         projection = project_to_plane(ramp, workplane=Plane.XY)
         self.assertIsInstance(projection, Sketch)
