@@ -143,7 +143,7 @@ with BuildPart() as ramp:
             )
             offset(amount=wall, side=Side.RIGHT)
         make_face()
-    sweep(is_frenet=True)
+    sweep(frame=SweepFrame.FRENET)
 # [sweep_builder]
 builder_result = ramp.part
 
@@ -153,12 +153,12 @@ section = make_face(offset(outline, amount=wall, side=Side.RIGHT))
 
 path = Helix(pitch, pitch * turns, radius, center=(0, 0, lift))
 section = path.location_at(0) * section
-ramp = sweep(section, path, is_frenet=True)
+ramp = sweep(section, path, frame=SweepFrame.FRENET)
 # [sweep_algebra]
 
 assert same(builder_result, ramp)
 assert ramp.is_valid and len(ramp.solids()) == 1 and len(ramp.faces()) == 12
-# with is_frenet the floor is level across the channel; without it, it leans
+# with the Frenet frame the floor is level across the channel; without it, it leans
 assert floor_tilt(ramp) < 0.01
 banked = sweep(section, path)
 assert abs(floor_tilt(banked) - 4.33) < 0.05
@@ -179,7 +179,7 @@ with BuildPart() as ramp:
             )
             offset(amount=wall, side=Side.RIGHT)
         make_face()
-    sweep(is_frenet=True)
+    sweep(frame=SweepFrame.FRENET)
 
     with BuildSketch() as footprint:
         underside = ramp.faces().group_by(Face.area)[-1].sort_by(Axis.Z)[0]
@@ -193,7 +193,7 @@ section = make_face(offset(outline, amount=wall, side=Side.RIGHT))
 
 path = Helix(pitch, pitch * turns, radius, center=(0, 0, lift))
 section = path.location_at(0) * section
-ramp = sweep(section, path, is_frenet=True)
+ramp = sweep(section, path, frame=SweepFrame.FRENET)
 
 underside = ramp.faces().group_by(Face.area)[-1].sort_by(Axis.Z)[0]
 footprint = project_to_plane(underside, Plane.XY)
@@ -224,7 +224,7 @@ with BuildPart() as ramp:
             )
             offset(amount=wall, side=Side.RIGHT)
         make_face()
-    sweep(is_frenet=True)
+    sweep(frame=SweepFrame.FRENET)
 
     with BuildSketch() as footprint:
         underside = ramp.faces().group_by(Face.area)[-1].sort_by(Axis.Z)[0]
@@ -239,7 +239,7 @@ section = make_face(offset(outline, amount=wall, side=Side.RIGHT))
 
 path = Helix(pitch, pitch * turns, radius, center=(0, 0, lift))
 section = path.location_at(0) * section
-ramp = sweep(section, path, is_frenet=True)
+ramp = sweep(section, path, frame=SweepFrame.FRENET)
 
 underside = ramp.faces().group_by(Face.area)[-1].sort_by(Axis.Z)[0]
 footprint = project_to_plane(underside, Plane.XY)

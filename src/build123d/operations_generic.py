@@ -31,7 +31,7 @@ import copy as copy_module
 import logging
 from collections.abc import Iterable
 from math import radians, tan
-from typing import TypeAlias, cast
+from typing import Any, TypeAlias, cast
 
 from OCP.Standard import Standard_ConstructionError, Standard_Failure
 from OCP.StdFail import StdFail_NotDone
@@ -43,12 +43,21 @@ from build123d.build_common import (
     flatten_sequence,
     validate_inputs,
 )
-from build123d.build_enums import GeomType, Keep, Kind, Mode, Side, Transition
+from build123d.build_enums import (
+    GeomType,
+    Keep,
+    Kind,
+    Mode,
+    Side,
+    SweepFrame,
+    Transition,
+)
 from build123d.build_line import BuildLine
 from build123d.build_part import BuildPart
 from build123d.build_sheet import BuildSheet
 from build123d.build_sketch import BuildSketch
 from build123d.geometry import (
+    TOLERANCE,
     Axis,
     Plane,
     Rotation,
@@ -60,6 +69,7 @@ from build123d.objects_curve import BaseLineObject
 from build123d.objects_part import BasePartObject
 from build123d.objects_sketch import BaseSketchObject
 from build123d.topology.silhouette import curve_shadow, face_shadow
+from build123d.topology.two_d import _frame_for_is_frenet
 from build123d.topology import (
     Compound,
     ShapeHistory,
@@ -1424,13 +1434,18 @@ SweepType: TypeAlias = Compound | Edge | Wire | Face | Solid
 def sweep(
     sections: SweepType | Iterable[SweepType] | None = None,
     path: Curve | Edge | Wire | Iterable[Edge] | None = None,
+    *,
     multisection: bool = False,
-    is_frenet: bool = False,
     transition: Transition = Transition.TRANSFORMED,
+    frame: SweepFrame = SweepFrame.CORRECTED,
     normal: VectorLike | None = None,
-    binormal: Edge | Wire | None = None,
+    binormal: VectorLike | None = None,
+    support: Face | Shell | None = None,
+    guide: Edge | Wire | None = None,
+    tolerance: float = TOLERANCE,
     clean: bool = True,
     mode: Mode = Mode.ADD,
+    is_frenet: bool | None = None,
 ) -> Part | Sketch:
     """Generic Operation: sweep
 
@@ -1440,19 +1455,49 @@ def sweep(
     or the caret operator ``^`` (for example, ``path ^ 0`` places a location at
     the start of the path facing along its tangent).
 
+    How a section is carried along the path is chosen by ``frame`` or by one
+    of ``normal``, ``binormal``, ``support`` and ``guide``; only one of the
+    four may be given. Everything after ``path`` is given by keyword.
+
     Args:
         sections (Compound |  Edge |  Wire |  Face |  Solid): cross sections to sweep into object
         path (Curve |  Edge |  Wire, optional): path to follow.
             Defaults to context pending_edges.
         multisection (bool, optional): sweep multiple on path. Defaults to False.
-        is_frenet (bool, optional): use frenet algorithm. Defaults to False.
         transition (Transition, optional): discontinuity handling option.
             Defaults to Transition.TRANSFORMED.
-        normal (VectorLike, optional): fixed normal. Defaults to None.
-        binormal (Edge |  Wire, optional): guide rotation along path. Defaults to None.
+        frame (SweepFrame, optional): how a section is carried along the path:
+            CORRECTED follows the path with the least twist, FRENET
+            takes the orientation from the path's curvature, which holds a
+            section steady along a helix, and FIXED carries the section
+            without turning it. Defaults to SweepFrame.CORRECTED.
+        normal (VectorLike, optional): the direction every section faces; a
+            2D section is turned to face it and then carried without turning.
+            Defaults to None.
+        binormal (VectorLike, optional): a direction the section stays upright
+            against while it turns to follow the path. Defaults to None.
+        support (Face | Shell, optional): a surface the path lies on, to whose
+            normal the section keeps its angle. The path must be made of
+            Edges of the support. Defaults to None.
+        guide (Edge | Wire, optional): a second curve the section turns
+            towards along the path. Defaults to None.
+        tolerance (float, optional): how closely the swept surface follows the
+            true sweep. Defaults to TOLERANCE.
         clean (bool, optional): Remove extraneous internal structure. Defaults to True.
         mode (Mode, optional): combination. Defaults to Mode.ADD.
+        is_frenet (bool, optional): deprecated, to be removed in v1.0.0: use
+            ``frame=SweepFrame.FRENET`` instead. Defaults to None.
+
+    Raises:
+        ValueError: more than one of normal, binormal, support and guide is
+            given, or one is given with a frame it can't be combined with
+        ValueError: the path doesn't lie on support
+        TypeError: binormal is an Edge or Wire, which guide now takes
     """
+    # pylint: disable=too-many-arguments
+    if is_frenet is not None:
+        frame = _frame_for_is_frenet(is_frenet, frame, normal, binormal, support, guide)
+
     context: Builder | None = Builder._get_context("sweep")
 
     if sections is None:
@@ -1511,39 +1556,36 @@ def sweep(
         else:
             face_list.extend(sec.faces())
 
+    orientation: dict[str, Any] = {
+        "frame": frame,
+        "normal": normal,
+        "binormal": binormal,
+        "support": support,
+        "guide": guide,
+        "tolerance": tolerance,
+    }
+
     # sweep to create solids
     new_solids = []
-    binormal_mode: Wire | Vector | None
     if face_list:
-        if binormal is None and normal is not None:
-            binormal_mode = Vector(normal)
-        elif isinstance(binormal, Edge):
-            binormal_mode = Wire([binormal])
-        else:
-            binormal_mode = binormal
         if multisection:
             sections = [face.outer_wire() for face in face_list]
-            new_solids = [
-                Solid.sweep_multi(sections, path_wire, True, is_frenet, binormal_mode)
-            ]
+            new_solids = [Solid.sweep_multi(sections, path_wire, **orientation)]
         else:
             new_solids = [
-                Solid.sweep(
-                    section=face,
-                    path=path_wire,
-                    make_solid=True,
-                    is_frenet=is_frenet,
-                    mode=binormal_mode,
-                    transition=transition,
-                )
+                Solid.sweep(face, path_wire, transition=transition, **orientation)
                 for face in face_list
             ]
 
     # sweep to create faces, kept together in the shell each section sweeps out
     new_shells: list[Shell] = []
-    if edge_list:
+    if edge_list and multisection:
+        new_shells.append(Shell.sweep_multi(section_list, path_wire, **orientation))
+    elif edge_list:
         for sec in section_list:
-            new_shells.append(Shell.sweep(sec, path_wire, transition))
+            new_shells.append(
+                Shell.sweep(sec, path_wire, transition=transition, **orientation)
+            )
     new_faces = [face for shell in new_shells for face in shell.faces()]
 
     if clean:
