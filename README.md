@@ -6,7 +6,7 @@
 [![tests](https://github.com/build123d/build123d/actions/workflows/test.yml/badge.svg)](https://github.com/build123d/build123d/actions/workflows/test.yml)
 [![pylint](https://github.com/build123d/build123d/actions/workflows/lint.yml/badge.svg)](https://github.com/build123d/build123d/actions/workflows/lint.yml)
 [![mypy](https://github.com/build123d/build123d/actions/workflows/type.yml/badge.svg)](https://github.com/build123d/build123d/actions/workflows/type.yml)
-[![codecov](https://codecov.io/gh/build123d/build123d/branch/dev/graph/badge.svg)](https://codecov.io/gh/build123d/build123d)
+[![coverage](https://github.com/build123d/build123d/actions/workflows/coverage.yml/badge.svg)](https://github.com/build123d/build123d/actions/workflows/coverage.yml)
 
 ![Python Versions](https://img.shields.io/badge/python-3.11%20|%203.12%20|%203.13%20|%203.14-blue)
 [![Code style: black](https://img.shields.io/badge/code%20style-black-000000.svg)](https://github.com/psf/black)
