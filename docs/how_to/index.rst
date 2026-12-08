@@ -29,6 +29,7 @@ the reasoning behind how build123d works see the
     sheet_metal/index.rst
     projection/index.rst
     offsetting_faces.rst
+    sweeping.rst
     assemblies.rst
     joints.rst
     packing.rst

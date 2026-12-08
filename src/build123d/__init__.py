@@ -98,6 +98,7 @@ __all__ = [
     "Select",
     "Side",
     "SortBy",
+    "SweepFrame",
     "TextAlign",
     "Transition",
     "Unit",

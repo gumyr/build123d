@@ -48,6 +48,7 @@ from build123d.build_enums import (
     GeomType,
     Keep,
     Mode,
+    SweepFrame,
     Unit,
 )
 from build123d.build_line import BuildLine
@@ -1050,6 +1051,64 @@ class TestFace(unittest.TestCase):
         self.assertAlmostEqual(circle_with_hole.area, math.pi * (2**2 - 1**1), 5)
         with self.assertRaises(ValueError):
             Face.sweep(edge, Polyline((0, 0), (0.1, 0), (0.2, 0.1)))
+
+    def test_sweep_tolerance(self):
+        # A circle swept along a helix covers its circumference times the path length
+        path = Edge.make_helix(5, 20, 10)
+        profile = (path ^ 0) * Edge.make_circle(1)
+        exact = 2 * math.pi * path.length
+        self.assertAlmostEqual(Face.sweep(profile, path).area, exact, 4)
+        loose = Face.sweep(profile, path, tolerance=1e-2)
+        self.assertGreater(abs(loose.area - exact), 1e-3)
+
+    def test_sweep_orientation(self):
+        # A radial line kept level along a helix sweeps out a helicoid
+        path = Edge.make_helix(5, 20, 10)
+        profile = Edge.make_line((10, 0, 0), (12, 0, 0))
+        lead = 5 / (2 * math.pi)
+
+        def swept_to(radius: float) -> float:
+            reach = radius * math.sqrt(radius**2 + lead**2)
+            return 4 * math.pi * (reach + lead**2 * math.asinh(radius / lead))
+
+        helicoid = swept_to(12) - swept_to(10)
+        axis = Edge.make_line((0, 0, 0), (0, 0, 20))
+
+        for orientation in (
+            {"frame": SweepFrame.FRENET},
+            {"guide": axis},
+            {"binormal": (0, 0, 1)},
+        ):
+            with self.subTest(orientation=list(orientation)):
+                swept = Face.sweep(profile, path, **orientation)
+                self.assertAlmostEqual(swept.area, helicoid, 4)
+        self.assertGreater(abs(Face.sweep(profile, path).area - helicoid), 1)
+
+        # A fixed frame keeps the profile parallel to itself
+        arc = Edge.make_circle(10, start_angle=0, end_angle=60)
+        for orientation in ({"normal": (0, 0, 1)}, {"frame": SweepFrame.FIXED}):
+            with self.subTest(orientation=list(orientation)):
+                fixed = Face.sweep(profile, arc, **orientation)
+                self.assertAlmostEqual(fixed.area, 20 * math.sin(math.radians(60)), 4)
+
+    def test_sweep_multi(self):
+        path = Edge.make_helix(5, 20, 10)
+        start = Edge.make_line((10, 0, 0), (12, 0, 0))
+        end = Edge.make_line((10, 0, 20), (14, 0, 20))
+        axis = Edge.make_line((0, 0, 0), (0, 0, 20))
+        for orientation in ({"frame": SweepFrame.FRENET}, {"guide": axis}):
+            with self.subTest(orientation=list(orientation)):
+                swept = Face.sweep_multi([start, end], path, **orientation)
+                self.assertIsInstance(swept, Face)
+                self.assertEqual(len(swept.faces()), 1)
+                widest = swept.edges().sort_by(Axis.Z)[-1]
+                self.assertAlmostEqual(widest.length, 4, 5)
+                # wider than the start all the way round, narrower than the end
+                self.assertTrue(554.4 < swept.area < 1150.6)
+        with self.assertRaises(ValueError):
+            Face.sweep_multi(
+                [start, Polyline((10, 0, 20), (14, 0, 20), (14, 0, 21))], path
+            )
 
     def test_make_surface_patch(self):
         m1 = Spline((0, 0), (1, 0), (10, 0, -10))

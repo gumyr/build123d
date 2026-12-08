@@ -76,6 +76,7 @@ from build123d import (
     Side,
     SlotOverall,
     Solid,
+    SweepFrame,
     Sphere,
     Spline,
     Vector,
@@ -245,7 +246,7 @@ class TestBooleanClassification(unittest.TestCase):
         groove = make_face(
             Polyline([(0.05, -pitch / 4), (0.05, pitch / 4), (-depth, 0)], close=True)
         )
-        tool = sweep(section_plane * groove, path=path, is_frenet=True)
+        tool = sweep(section_plane * groove, path=path, frame=SweepFrame.FRENET)
         cylinder = Cylinder(
             radius=radius, height=height, align=(Align.CENTER, Align.CENTER, Align.MIN)
         )
@@ -409,11 +410,11 @@ class TestFillet(unittest.TestCase):
 
 
 class TestSweep(unittest.TestCase):
-    @occt_defect(1474, "a sweep with a binormal is invalid on OCCT 8.0.1")
-    def test_sweep_with_binormal(self):
+    @occt_defect(1474, "a sweep with a guide is invalid on OCCT 8.0.1")
+    def test_sweep_with_guide(self):
         path = Line((0, 0, 0), (0, 0, 30))
-        binormal = Line((6, 0, 0), (6, 0, 30))
-        swept = Solid.sweep_multi(Rectangle(6, 6), path, binormal=binormal)
+        guide = Line((6, 0, 0), (6, 0, 30))
+        swept = Solid.sweep_multi(Rectangle(6, 6), path, guide=guide)
         self.assertTrue(swept.is_valid)
         self.assertAlmostEqual(swept.volume, 6 * 6 * 30, 3)
 

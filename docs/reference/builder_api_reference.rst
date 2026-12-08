@@ -96,6 +96,7 @@ Enums
 .. autoclass:: SheetSurface
 .. autoclass:: Side
 .. autoclass:: SortBy
+.. autoclass:: SweepFrame
 .. autoclass:: Tangency
 .. autoclass:: TextAlign
 .. autoclass:: Transition
