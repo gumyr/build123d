@@ -86,7 +86,7 @@ from urllib.parse import urlencode
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
-DEFAULT_OWNER = "gumyr"
+DEFAULT_OWNER = "build123d"
 DEFAULT_REPO = "build123d"
 GITHUB_API = "https://api.github.com"
 DEFAULT_CACHE_DIR = Path(".cache/release-notes/github")

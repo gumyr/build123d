@@ -10,7 +10,7 @@ Ensure `pip` is installed and [up-to-date](https://pip.pypa.io/en/stable/install
 Clone the build123d repo and install in editable mode:
 
 ```
-git clone https://github.com/gumyr/build123d.git
+git clone https://github.com/build123d/build123d.git
 cd build123d
 pip install -e .
 ```
