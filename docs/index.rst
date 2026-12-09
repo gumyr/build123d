@@ -79,10 +79,14 @@ for looking something up, and explanation for understanding.
   `epub <https://build123d.readthedocs.io/_/downloads/en/latest/epub/>`_ formats
   for reference while offline.
 
-.. note::
+****************
+Help and support
+****************
 
-  There is a `Discord <https://discord.com/invite/Bj9AQPsCfx>`_ server (shared with CadQuery) where
-  you can ask for help in the build123d channel.
+Ask for help in the `build123d channel on Discord
+<https://discord.com/invite/Bj9AQPsCfx>`_ (shared with CadQuery), or start a
+discussion on `GitHub Discussions
+<https://github.com/gumyr/build123d/discussions>`_.
 
 #################
 Table Of Contents
