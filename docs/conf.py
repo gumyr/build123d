@@ -139,7 +139,7 @@ github_version = (
 )
 html_context = {
     "display_github": True,
-    "github_user": "gumyr",
+    "github_user": "build123d",
     "github_repo": "build123d",
     "github_version": github_version,
     "conf_py_path": "/docs/",

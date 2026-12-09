@@ -7,7 +7,7 @@ authors:
   - name: "Roger Maitland"
     affiliation: "Independent Developer"
 date-released: "2025-02-14"
-repository-code: "https://github.com/gumyr/build123d"
+repository-code: "https://github.com/build123d/build123d"
 license: "Apache-2.0"
 keywords:
   - CAD
