@@ -526,6 +526,21 @@ class TestSolidThicken(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "Error applying thicken"):
                 Solid.thicken(Face.make_rect(1, 1), 1)
 
+    def test_unshelled_thick_solid_raises(self):
+        # Issue #1624: shelling a tapered rounded extrusion past where the
+        # inner corner radius collapses causes OCCT to return an unshelled
+        # solid with IsDone() instead of failing
+        rect = Wire.make_rect(40, 30)
+        rounded = Face(rect.fillet_2d(3.2, rect.vertices()))
+        tapered = Solid.extrude_taper(rounded, (0, 0, 80), 1.0)
+        opening = tapered.faces().sort_by(Axis.Z)[:1]
+        for kind in (Kind.ARC, Kind.INTERSECTION):
+            with self.subTest(kind=kind):
+                with self.assertRaisesRegex(RuntimeError, "offset Error"):
+                    tapered.offset_3d(opening, -2.0, kind=kind)
+                with self.assertRaisesRegex(RuntimeError, "hollow Error"):
+                    tapered.hollow(opening, -2.0, kind=kind)
+
 
 class TestSolidDraft(unittest.TestCase):
 

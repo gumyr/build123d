@@ -536,8 +536,31 @@ class Mixin3D(Shape[TOPODS]):
             # fix needed for the orientations
             return_value = self.__class__.cast(sol.Shape()).fix()
 
+        if self._thick_solid_failed(shell_builder, thickness, faces, return_value):
+            raise RuntimeError(
+                "hollow Error, an alternative kind may resolve this error"
+            )
+
         self.copy_attributes_to(return_value, ["wrapped", "_NodeMixin__children"])
         return return_value
+
+    def _thick_solid_failed(
+        self,
+        builder: BRepOffsetAPI_MakeThickSolid,
+        thickness: float,
+        openings: list[Face],
+        result: Solid,
+    ) -> bool:
+        """Return True when MakeThickSolid returned without offsetting the solid."""
+        if abs(thickness) <= TOLERANCE:
+            return False
+        if all(builder.Generated(face.wrapped).IsEmpty() for face in self.faces()):
+            return True
+        return (
+            bool(openings)
+            and len(result.faces()) == len(self.faces())
+            and abs(result.volume - self.volume) <= TOLERANCE
+        )
 
     def _intersect(
         self,
@@ -788,6 +811,13 @@ class Mixin3D(Shape[TOPODS]):
         # The Solid can be inverted, if so reverse
         if offset_solid.volume < 0:
             offset_solid.wrapped.Reverse()
+
+        # OCCT can report IsDone() while silently closing openings back up and
+        # returning an unshelled copy of the input solid (#1624)
+        if self._thick_solid_failed(offset_builder, thickness, openings, offset_solid):
+            raise RuntimeError(
+                "offset Error, an alternative kind may resolve this error"
+            )
 
         self.copy_attributes_to(offset_solid, ["wrapped", "_NodeMixin__children"])
         return offset_solid
