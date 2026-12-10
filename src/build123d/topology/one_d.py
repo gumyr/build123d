@@ -1139,7 +1139,7 @@ class Mixin1D(Shape[TOPODS]):
                 points.extend(
                     [line.position_at(i / (num_points - 1)) for i in range(num_points)]
                 )
-            points = list(set(points))  # unique points
+            points = list(dict.fromkeys(points))  # unique points, preserving deterministic order
             extreme_areas = {}
             for subset in combinations(points, 3):
                 vector1 = subset[1] - subset[0]
