@@ -301,6 +301,39 @@ class TestFontManager(unittest.TestCase):
         self.assertEqual(good_name, good_font.FontName().ToCString())
         self.assertNotEqual("build123d", bad_font.FontName().ToCString())
 
+    def test_windows_scan_waits_for_a_font_occt_does_not_know(self):
+        """On Windows the scan waits for a font OCCT cannot find."""
+        manager = FontManager()
+        registered = FontManager._system_fonts_registered
+        FontManager._system_fonts_registered = False
+        try:
+            with (
+                patch("build123d.text.platform.system", return_value="Windows"),
+                patch.object(FontManager, "register_system_fonts") as scan,
+            ):
+                FontManager()
+                manager.find_font(manager.bundled_fonts[0][0], FontStyle.REGULAR)
+                scan.assert_not_called()
+                manager.find_font("build123d", FontStyle.REGULAR)
+                scan.assert_called_once_with()
+        finally:
+            FontManager._system_fonts_registered = registered
+
+    def test_windows_scan_before_listing_fonts(self):
+        """On Windows available_fonts scans first."""
+        manager = FontManager()
+        registered = FontManager._system_fonts_registered
+        FontManager._system_fonts_registered = False
+        try:
+            with (
+                patch("build123d.text.platform.system", return_value="Windows"),
+                patch.object(FontManager, "register_system_fonts") as scan,
+            ):
+                manager.available_fonts()
+                scan.assert_called_once_with()
+        finally:
+            FontManager._system_fonts_registered = registered
+
 
 class TestFontHelpers(unittest.TestCase):
     """Tests for font helpers."""
