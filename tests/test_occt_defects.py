@@ -31,6 +31,7 @@ license:
 
 """
 
+import gzip
 import math
 import re
 import tempfile
@@ -39,6 +40,7 @@ from math import cos, radians, sin, tan
 from pathlib import Path
 
 import pytest
+from OCP.BRep import BRep_Tool
 from OCP.Standard import Standard_Failure
 from OCP.StdFail import StdFail_NotDone
 
@@ -83,6 +85,7 @@ from build123d import (
     export_step,
     extrude,
     fillet,
+    import_brep,
     import_step,
     insert,
     loft,
@@ -394,6 +397,28 @@ class TestFillet(unittest.TestCase):
         )
         filleted = fillet(edges, 5)
         self.assertTrue(filleted.is_valid)
+
+    def test_result_with_a_blown_vertex_tolerance_is_refused(self):
+        """build123d #1621: OCCT returns this fillet as a valid solid with one
+        vertex tolerance of 0.5 mm, the fillet radius; a few fillets later the
+        kernel segfaults on it. The fillet has to fail instead."""
+        asset = Path(__file__).parent / "assets/fillet_vertex_tolerance_1621.brep.gz"
+        with tempfile.TemporaryDirectory() as folder:
+            brep = Path(folder) / "solid.brep"
+            brep.write_bytes(gzip.decompress(asset.read_bytes()))
+            solid = import_brep(brep)
+        self.assertTrue(solid.is_valid)
+        tolerances = [BRep_Tool.Tolerance_s(v.wrapped) for v in solid.vertices()]
+        self.assertLess(max(tolerances), 1e-3)
+        middle = Vector(7.791961927871284, -4.3, 5.381400872618907)
+        edges = [
+            e for e in solid.edges() if (e.position_at(0.5) - middle).length < 1e-6
+        ]
+        self.assertEqual(len(edges), 1)
+        # At every radius the kernel leaves a vertex tolerance equal to the radius
+        for radius in (0.1, 0.5):
+            with self.assertRaises(ValueError):
+                fillet(edges, radius)
 
     @occt_defect(1011, "a fillet spreads over the whole tangent edge chain")
     def test_single_edge_of_tangent_chain(self):
