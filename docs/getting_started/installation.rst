@@ -102,11 +102,11 @@ release as a dependency:
     poetry add build123d
 
 For the development version, name the branch, since build123d's default
-branch is ``dev``:
+branch is ``main``:
 
 .. code-block:: bash
 
-    poetry add git+https://github.com/build123d/build123d.git@dev
+    poetry add git+https://github.com/build123d/build123d.git@main
 
 The latest development version
 ==============================

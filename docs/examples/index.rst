@@ -10,7 +10,7 @@ open "Code" under an example and choose a tab. :ref:`builder_and_algebra`
 describes the two modes.
 
 The scripts are in the `examples folder
-<https://github.com/build123d/build123d/tree/dev/examples>`_ of the GitHub
+<https://github.com/build123d/build123d/tree/main/examples>`_ of the GitHub
 repository, as ``name.py`` for builder mode and ``name_algebra.py`` for
 algebra mode. The folder holds further scripts that are not shown here.
 
