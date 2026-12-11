@@ -337,6 +337,26 @@ class TestDuplicateVertices(unittest.TestCase):
         exporter.add_shape(funky_box.part)  # dual vertices raise exception here
 
 
+class TestVertexMerging(unittest.TestCase):
+    def test_vertices_on_rounding_boundary_merge(self):
+        # #1223: 1.1640625 sits on a 6 digit rounding boundary, so the
+        # same point with 2e-16 of transform noise used to round the
+        # other way and split into two vertices
+        vertices = [
+            (0.0, 0.0, 0.0),
+            (1.1640625, 0.0, 0.0),
+            (1.1640625000000002, 1.0, 0.0),
+            (0.0, 1.0, 0.0),
+            (1.1640625, 0.0, 0.0),
+            (1.1640625, 1.0, 0.0),
+        ]
+        vertices_3mf, triangles_3mf = Mesher._create_3mf_mesh(
+            vertices, [[0, 1, 2], [3, 4, 5]]
+        )
+        self.assertEqual(len(vertices_3mf), 4)
+        self.assertEqual(len(triangles_3mf), 2)
+
+
 class TestHollowImport(unittest.TestCase):
     def test_hollow_import(self):
         test_shape = Cylinder(5, 10) - Box(5, 5, 5)
