@@ -63,14 +63,14 @@ from typing import cast as tcast
 from typing import overload
 
 import numpy as np
-import OCP.TopAbs as ta
-from OCP.BOPAlgo import BOPAlgo_Splitter
-from OCP.BRepAdaptor import BRepAdaptor_CompCurve, BRepAdaptor_Curve
-from OCP.BRepAlgoAPI import (
+import nanocct.TopAbs as ta
+from nanocct.BOPAlgo import BOPAlgo_Splitter
+from nanocct.BRepAdaptor import BRepAdaptor_CompCurve, BRepAdaptor_Curve
+from nanocct.BRepAlgoAPI import (
     BRepAlgoAPI_Common,
     BRepAlgoAPI_Section,
 )
-from OCP.BRepBuilderAPI import (
+from nanocct.BRepBuilderAPI import (
     BRepBuilderAPI_DisconnectedWire,
     BRepBuilderAPI_EmptyWire,
     BRepBuilderAPI_MakeEdge,
@@ -81,29 +81,29 @@ from OCP.BRepBuilderAPI import (
     BRepBuilderAPI_NonManifoldWire,
     BRepBuilderAPI_Transform,
 )
-from OCP.BRepExtrema import BRepExtrema_DistShapeShape, BRepExtrema_SupportType
-from OCP.BRepFilletAPI import BRepFilletAPI_MakeFillet2d
-from OCP.BRepGProp import BRepGProp, BRepGProp_Face
-from OCP.BRepLib import BRepLib, BRepLib_FindSurface
-from OCP.BRepLProp import BRepLProp
-from OCP.BRepOffset import BRepOffset_MakeOffset
-from OCP.BRepOffsetAPI import BRepOffsetAPI_MakeOffset
-from OCP.BRepProj import BRepProj_Projection
-from OCP.BRepTools import BRepTools, BRepTools_ReShape, BRepTools_WireExplorer
-from OCP.ElCLib import ElCLib
-from OCP.Extrema import Extrema_ExtPC
-from OCP.GC import (
+from nanocct.BRepExtrema import BRepExtrema_DistShapeShape, BRepExtrema_SupportType
+from nanocct.BRepFilletAPI import BRepFilletAPI_MakeFillet2d
+from nanocct.BRepGProp import BRepGProp, BRepGProp_Face
+from nanocct.BRepLib import BRepLib, BRepLib_FindSurface
+from nanocct.BRepLProp import BRepLProp
+from nanocct.BRepOffset import BRepOffset_MakeOffset
+from nanocct.BRepOffsetAPI import BRepOffsetAPI_MakeOffset
+from nanocct.BRepProj import BRepProj_Projection
+from nanocct.BRepTools import BRepTools, BRepTools_ReShape, BRepTools_WireExplorer
+from nanocct.ElCLib import ElCLib
+from nanocct.Extrema import Extrema_ExtPC
+from nanocct.GC import (
     GC_MakeArcOfCircle,
     GC_MakeArcOfEllipse,
     GC_MakeArcOfHyperbola,
     GC_MakeArcOfParabola,
 )
-from OCP.GCPnts import (
+from nanocct.GCPnts import (
     GCPnts_AbscissaPoint,
     GCPnts_QuasiUniformDeflection,
     GCPnts_UniformDeflection,
 )
-from OCP.Geom import (
+from nanocct.Geom import (
     Geom_BezierCurve,
     Geom_BSplineCurve,
     Geom_ConicalSurface,
@@ -113,13 +113,13 @@ from OCP.Geom import (
     Geom_Surface,
     Geom_TrimmedCurve,
 )
-from OCP.Geom2d import (
+from nanocct.Geom2d import (
     Geom2d_Curve,
     Geom2d_Line,
     Geom2d_TrimmedCurve,
 )
-from OCP.Geom2dAPI import Geom2dAPI_InterCurveCurve
-from OCP.GeomAbs import (
+from nanocct.Geom2dAPI import Geom2dAPI_InterCurveCurve
+from nanocct.GeomAbs import (
     GeomAbs_C0,
     GeomAbs_C1,
     GeomAbs_C2,
@@ -130,22 +130,22 @@ from OCP.GeomAbs import (
     GeomAbs_G2,
     GeomAbs_JoinType,
 )
-from OCP.GeomAdaptor import GeomAdaptor_Curve
-from OCP.GeomAPI import (
+from nanocct.GeomAdaptor import GeomAdaptor_Curve
+from nanocct.GeomAPI import (
     GeomAPI_Interpolate,
     GeomAPI_PointsToBSpline,
     GeomAPI_ProjectPointOnCurve,
 )
-from OCP.GeomConvert import (
+from nanocct.GeomConvert import (
     GeomConvert_ApproxCurve,
     GeomConvert_CompCurveToBSplineCurve,
 )
-from OCP.GeomFill import (
+from nanocct.GeomFill import (
     GeomFill_CorrectedFrenet,
     GeomFill_Frenet,
     GeomFill_TrihedronLaw,
 )
-from OCP.gp import (
+from nanocct.gp import (
     gp_Ax1,
     gp_Ax2,
     gp_Ax3,
@@ -161,34 +161,29 @@ from OCP.gp import (
     gp_Trsf,
     gp_Vec,
 )
-from OCP.GProp import GProp_GProps
-from OCP.HLRAlgo import HLRAlgo_Projector
-from OCP.HLRBRep import HLRBRep_Algo, HLRBRep_HLRToShape
-from OCP.ShapeAnalysis import (
+from nanocct.GProp import GProp_GProps
+from nanocct.HLRAlgo import HLRAlgo_Projector
+from nanocct.HLRBRep import HLRBRep_Algo, HLRBRep_HLRToShape
+from nanocct.ShapeAnalysis import (
     ShapeAnalysis_CanonicalRecognition,
     ShapeAnalysis_FreeBounds,
 )
-from OCP.ShapeFix import ShapeFix_Shape, ShapeFix_Wireframe
-from OCP.Standard import Standard_ConstructionError
-from OCP.collections import (
-    Array1_double,
-    Array1_gp_Pnt,
-    Array1_gp_Vec,
-    Array1_int,
-    HArray1_bool,
-    HArray1_double,
-    HArray1_gp_Pnt,
-    HSequence_TopoDS_Shape,
-    IndexedDataMap_TopoDS_Shape_List_TopoDS_Shape_TopTools_ShapeMapHasher,
-    IndexedMap_TopoDS_Shape_TopTools_ShapeMapHasher,
-    List_TopoDS_Shape,
-    Map_TopoDS_Shape_TopTools_ShapeMapHasher,
+from nanocct.ShapeFix import ShapeFix_Shape, ShapeFix_Wireframe
+from nanocct.Standard import Standard_ConstructionError
+from nanocct.NCollection import (
+    NCollection_Array1,
+    NCollection_HArray1,
+    NCollection_HSequence,
+    NCollection_IndexedDataMap,
+    NCollection_IndexedMap,
+    NCollection_List,
+    NCollection_Map,
 )
-from OCP.TopAbs import TopAbs_Orientation, TopAbs_ShapeEnum
-from OCP.TopExp import TopExp, TopExp_Explorer
-from OCP.TopLoc import TopLoc_Location
-from OCP.TopoDS import (
-    TopoDS,
+from nanocct.TopTools import TopTools_ShapeMapHasher
+from nanocct.TopAbs import TopAbs_Orientation, TopAbs_ShapeEnum
+from nanocct.TopExp import TopExp, TopExp_Explorer
+from nanocct.TopLoc import TopLoc_Location
+from nanocct.TopoDS import (
     TopoDS_Compound,
     TopoDS_Edge,
     TopoDS_Face,
@@ -196,11 +191,12 @@ from OCP.TopoDS import (
     TopoDS_Vertex,
     TopoDS_Wire,
 )
+from nanocct import TopoDS
+from nanocct.BRep import BRep_Tool
 from scipy.optimize import minimize_scalar
 from scipy.spatial import ConvexHull, cKDTree
 from typing_extensions import Self, deprecated
 
-from build123d.kernel import BRep_Tool, list_shapes
 from build123d.build_enums import (
     AngularDirection,
     CenterOf,
@@ -671,7 +667,7 @@ def _extended_to(
     """``base`` extended along its own curve to take in ``extra``, if ``extra``
     lies on that curve and the two touch or overlap. See :meth:`Edge.merge`"""
     first, last = BRep_Tool.Range_s(base.wrapped)
-    curve = BRep_Tool.Curve_s(base.wrapped, first, last)
+    curve, first, last = BRep_Tool.Curve_s(base.wrapped)
     if isinstance(curve, Geom_TrimmedCurve):
         curve = curve.BasisCurve()
 
@@ -1138,7 +1134,9 @@ class Mixin1D(Shape[TOPODS]):
                 points.extend(
                     [line.position_at(i / (num_points - 1)) for i in range(num_points)]
                 )
-            points = list(dict.fromkeys(points))  # unique points, preserving deterministic order
+            points = list(
+                dict.fromkeys(points)
+            )  # unique points, preserving deterministic order
             extreme_areas = {}
             for subset in combinations(points, 3):
                 vector1 = subset[1] - subset[0]
@@ -1856,7 +1854,6 @@ class Mixin1D(Shape[TOPODS]):
             deflection (float | None, optional): maximum deflection between the curve and
                 the polygon that results from the computed points. Defaults to None.
 
-
         Returns:
             list[Vector]: positions along curve
         """
@@ -2255,12 +2252,12 @@ class Edge(Mixin1D[TopoDS_Edge]):
         cntl_gp_pnts = [Vector(cntl_pnt).to_pnt() for cntl_pnt in cntl_pnts]
 
         # The poles are stored in an OCCT Array object
-        poles = Array1_gp_Pnt(1, len(cntl_gp_pnts))
+        poles = NCollection_Array1[gp_Pnt](1, len(cntl_gp_pnts))
         for i, cntl_gp_pnt in enumerate(cntl_gp_pnts):
             poles.SetValue(i + 1, cntl_gp_pnt)
 
         if weights:
-            pole_weights = Array1_double(1, len(weights))
+            pole_weights = NCollection_Array1[float](1, len(weights))
             for i, weight in enumerate(weights):
                 pole_weights.SetValue(i + 1, float(weight))
             bezier_curve = Geom_BezierCurve(poles, pole_weights)
@@ -3022,7 +3019,7 @@ class Edge(Mixin1D[TopoDS_Edge]):
         point_vectors = [Vector(point) for point in points]
         if tangents:
             tangent_vectors = tuple(Vector(v) for v in tangents)
-        pnts = HArray1_gp_Pnt(1, len(point_vectors))
+        pnts = NCollection_HArray1[gp_Pnt](1, len(point_vectors))
         for i, point in enumerate(point_vectors):
             pnts.SetValue(i + 1, point.to_pnt())
 
@@ -3035,7 +3032,7 @@ class Edge(Mixin1D[TopoDS_Edge]):
                     "(plus one if periodic), or none specified. Parameter count: "
                     f"{len(parameters)}, point count: {len(point_vectors)}"
                 )
-            parameters_array = HArray1_double(1, len(parameters))
+            parameters_array = NCollection_HArray1[float](1, len(parameters))
             for p_index, p_value in enumerate(parameters):
                 parameters_array.SetValue(p_index + 1, p_value)
 
@@ -3056,8 +3053,10 @@ class Edge(Mixin1D[TopoDS_Edge]):
                     )
 
                 # Specify a tangent for each interpolation point:
-                tangents_array = Array1_gp_Vec(1, len(tangent_vectors))
-                tangent_enabled_array = HArray1_bool(1, len(tangent_vectors))
+                tangents_array = NCollection_Array1[gp_Vec](1, len(tangent_vectors))
+                tangent_enabled_array = NCollection_HArray1[bool](
+                    1, len(tangent_vectors)
+                )
                 for t_index, t_value in enumerate(tangent_vectors):
                     tangent_enabled_array.SetValue(t_index + 1, t_value is not None)
                     tangent_vec = t_value if t_value is not None else Vector()
@@ -3116,21 +3115,21 @@ class Edge(Mixin1D[TopoDS_Edge]):
                 unique_knots.append(knot)
                 multiplicities.append(1)
 
-        poles_array = Array1_gp_Pnt(1, len(point_vectors))
+        poles_array = NCollection_Array1[gp_Pnt](1, len(point_vectors))
         for index, point in enumerate(point_vectors, start=1):
             poles_array.SetValue(index, point.to_pnt())
 
-        knots_array = Array1_double(1, len(unique_knots))
+        knots_array = NCollection_Array1[float](1, len(unique_knots))
         for index, knot in enumerate(unique_knots, start=1):
             knots_array.SetValue(index, float(knot))
 
-        multiplicities_array = Array1_int(1, len(multiplicities))
+        multiplicities_array = NCollection_Array1[int](1, len(multiplicities))
         for index, multiplicity in enumerate(multiplicities, start=1):
             multiplicities_array.SetValue(index, multiplicity)
 
         weights_list = list(weights) if weights is not None else []
         if weights_list:
-            weights_array = Array1_double(1, len(weights_list))
+            weights_array = NCollection_Array1[float](1, len(weights_list))
             for index, weight in enumerate(weights_list, start=1):
                 weights_array.SetValue(index, float(weight))
             spline_geom = Geom_BSplineCurve(
@@ -3182,7 +3181,7 @@ class Edge(Mixin1D[TopoDS_Edge]):
         Returns:
             Edge: spline
         """
-        pnts = HArray1_gp_Pnt(1, len(points))
+        pnts = NCollection_HArray1[gp_Pnt](1, len(points))
         for i, point in enumerate(points):
             pnts.SetValue(i + 1, Vector(point).to_pnt())
 
@@ -4473,7 +4472,7 @@ class Wire(Mixin1D[TopoDS_Wire]):
                 )
 
         wire_builder = BRepBuilderAPI_MakeWire()
-        combined_edges = List_TopoDS_Shape()
+        combined_edges = NCollection_List[TopoDS_Shape]()
         for edge in edges:
             if not edge.is_empty:
                 combined_edges.Append(reshaper.Apply(edge.wrapped))
@@ -4509,7 +4508,7 @@ class Wire(Mixin1D[TopoDS_Wire]):
             ShapeList[Wire]: Wires
         """
 
-        edges_in = HSequence_TopoDS_Shape()
+        edges_in = NCollection_HSequence[TopoDS_Shape]()
 
         for edge in [e for w in wires for e in w.edges()]:
             if not edge.is_empty:
@@ -4821,9 +4820,9 @@ class Wire(Mixin1D[TopoDS_Wire]):
         unchamfered_face = _make_topods_face_from_wires(self.wrapped)
         chamfer_builder = BRepFilletAPI_MakeFillet2d(unchamfered_face)
 
-        vertex_edge_map = (
-            IndexedDataMap_TopoDS_Shape_List_TopoDS_Shape_TopTools_ShapeMapHasher()
-        )
+        vertex_edge_map = NCollection_IndexedDataMap[
+            TopoDS_Shape, NCollection_List[TopoDS_Shape], TopTools_ShapeMapHasher
+        ]()
         TopExp.MapShapesAndAncestors_s(
             unchamfered_face, ta.TopAbs_VERTEX, ta.TopAbs_EDGE, vertex_edge_map
         )
@@ -4880,7 +4879,7 @@ class Wire(Mixin1D[TopoDS_Wire]):
         explorer = BRepTools_WireExplorer(self.wrapped)
 
         edge_list: ShapeList[Edge] = ShapeList()
-        explored = Map_TopoDS_Shape_TopTools_ShapeMapHasher()
+        explored = NCollection_Map[TopoDS_Shape, TopTools_ShapeMapHasher]()
         while explorer.More():
             explored_edge = explorer.Current()
             explored.Add(explored_edge)
@@ -5177,12 +5176,12 @@ class Wire(Mixin1D[TopoDS_Wire]):
             closest_topods_edge = tcast(
                 TopoDS_Edge, downcast(extrema.SupportOnShape2(1))
             )
-            closest_topods_edge_param = extrema.ParOnEdgeS2(1)[0]
+            closest_topods_edge_param = extrema.ParOnEdgeS2(1)
         elif supp_type == BRepExtrema_SupportType.BRepExtrema_IsVertex:
             v_hit = tcast(TopoDS_Vertex, downcast(extrema.SupportOnShape2(1)))
-            vertex_edge_map = (
-                IndexedDataMap_TopoDS_Shape_List_TopoDS_Shape_TopTools_ShapeMapHasher()
-            )
+            vertex_edge_map = NCollection_IndexedDataMap[
+                TopoDS_Shape, NCollection_List[TopoDS_Shape], TopTools_ShapeMapHasher
+            ]()
             TopExp.MapShapesAndAncestors_s(
                 self.wrapped, ta.TopAbs_VERTEX, ta.TopAbs_EDGE, vertex_edge_map
             )
@@ -5591,7 +5590,7 @@ def edges_to_wires(edges: Iterable[Edge], tol: float = 1e-6) -> ShapeList[Wire]:
 
     """
 
-    edges_in = HSequence_TopoDS_Shape()
+    edges_in = NCollection_HSequence[TopoDS_Shape]()
 
     for edge in edges:
         if not edge.is_empty:
@@ -5790,9 +5789,9 @@ def topo_explore_connected_faces(
         raise ValueError("edge has no valid parent")
 
     # make a edge --> faces mapping
-    edge_face_map = (
-        IndexedDataMap_TopoDS_Shape_List_TopoDS_Shape_TopTools_ShapeMapHasher()
-    )
+    edge_face_map = NCollection_IndexedDataMap[
+        TopoDS_Shape, NCollection_List[TopoDS_Shape], TopTools_ShapeMapHasher
+    ]()
     TopExp.MapShapesAndAncestors_s(
         parent.wrapped, ta.TopAbs_EDGE, ta.TopAbs_FACE, edge_face_map
     )
@@ -5808,8 +5807,8 @@ def topo_explore_connected_faces(
     relocation = relocation_between(parent_edge, edge.wrapped)
 
     # Query the map and select only unique faces
-    unique_face_map = IndexedMap_TopoDS_Shape_TopTools_ShapeMapHasher()
-    for face in list_shapes(edge_face_map.FindFromKey(parent_edge)):
+    unique_face_map = NCollection_IndexedMap[TopoDS_Shape, TopTools_ShapeMapHasher]()
+    for face in list(edge_face_map.FindFromKey(parent_edge)):
         unique_face_map.Add(face)
     return [
         TopoDS.Face(unique_face_map(i + 1).Moved(relocation))

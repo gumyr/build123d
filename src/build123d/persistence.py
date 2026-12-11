@@ -33,9 +33,9 @@ import copyreg
 import io
 import struct
 
-from OCP.gp import gp_Quaternion, gp_Trsf, gp_Vec
-from OCP.TopLoc import TopLoc_Location
-from OCP.TopoDS import (
+from nanocct.gp import gp_Quaternion, gp_Trsf, gp_Vec
+from nanocct.TopLoc import TopLoc_Location
+from nanocct.TopoDS import (
     TopoDS_Compound,
     TopoDS_CompSolid,
     TopoDS_Edge,
@@ -46,8 +46,8 @@ from OCP.TopoDS import (
     TopoDS_Vertex,
     TopoDS_Wire,
 )
+from nanocct.BinTools import BinTools
 
-from build123d.kernel import BinTools
 from build123d.topology import downcast
 
 

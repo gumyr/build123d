@@ -8,7 +8,7 @@
 [![mypy](https://github.com/build123d/build123d/actions/workflows/type.yml/badge.svg)](https://github.com/build123d/build123d/actions/workflows/type.yml)
 [![coverage](https://github.com/build123d/build123d/actions/workflows/coverage.yml/badge.svg)](https://github.com/build123d/build123d/actions/workflows/coverage.yml)
 
-![Python Versions](https://img.shields.io/badge/python-3.11%20|%203.12%20|%203.13%20|%203.14-blue)
+![Python Versions](https://img.shields.io/badge/python-3.12%20|%203.13%20|%203.14-blue)
 [![Code style: black](https://img.shields.io/badge/code%20style-black-000000.svg)](https://github.com/psf/black)
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](https://opensource.org/licenses/Apache-2.0)
 

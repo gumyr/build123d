@@ -57,7 +57,7 @@ from math import cos, pi, sqrt
 from types import FrameType
 from typing import Any, Generic, SupportsIndex, Type, TypeVar, cast, overload
 
-from OCP.Standard import Standard_ConstructionError
+from nanocct.Standard import Standard_ConstructionError
 from typing_extensions import Self, deprecated
 
 from bd_materials import FinishedMaterial, resolve as resolve_material
@@ -1566,7 +1566,6 @@ class GridLocations(LocationList):
         y_count (int): number of vertical points
         align (Union[Align, tuple[Align, Align]], optional): align min, center, or max of object.
             Defaults to (Align.CENTER, Align.CENTER).
-
 
     Attributes:
         x_spacing (float): horizontal spacing

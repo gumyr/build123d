@@ -31,10 +31,11 @@ import copy
 import unittest
 from collections import Counter
 
-from OCP.BRepBuilderAPI import BRepBuilderAPI_Sewing, BRepBuilderAPI_Transform
-from OCP.BRepPrimAPI import BRepPrimAPI_MakePrism
-from OCP.collections import List_TopoDS_Shape
-from OCP.gp import gp_Ax2, gp_Pnt, gp_Trsf, gp_Vec
+from nanocct.BRepBuilderAPI import BRepBuilderAPI_Sewing, BRepBuilderAPI_Transform
+from nanocct.BRepPrimAPI import BRepPrimAPI_MakePrism
+from nanocct.NCollection import NCollection_List
+from nanocct.TopoDS import TopoDS_Shape
+from nanocct.gp import gp_Ax2, gp_Pnt, gp_Trsf, gp_Vec
 
 from build123d.build_enums import Align, GeomType, Select
 from build123d.build_common import Locations
@@ -46,7 +47,6 @@ from build123d.objects_sketch import Rectangle
 from build123d.operations_generic import fillet, insert
 from build123d.topology import Curve, Edge, Face, Shape, ShapeHistory, Solid, Vertex
 from build123d.topology.history import tracked_subshapes
-from build123d.kernel import list_shapes
 
 
 class TestShapeHistory(unittest.TestCase):
@@ -420,10 +420,10 @@ class TestShapeHistory(unittest.TestCase):
     def test_helpers(self):
         subs = tracked_subshapes([self.box.wrapped, None])
         self.assertEqual(len(subs), 8 + 12 + 6 + 1)
-        kernel_list = List_TopoDS_Shape()
+        kernel_list = NCollection_List[TopoDS_Shape]()
         for face in self.box.faces():
             kernel_list.Append(face.wrapped)
-        self.assertEqual(len(list_shapes(kernel_list)), 6)
+        self.assertEqual(len(list(kernel_list)), 6)
         self.assertEqual(kernel_list.Extent(), 6)  # the source is not consumed
 
 

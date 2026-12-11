@@ -32,7 +32,6 @@ import unittest
 from build123d.build_common import GridLocations
 from build123d.build_enums import Align, GeomType
 from build123d.geometry import Axis, Location, Matrix, Pos, Rot, Vector
-from build123d.kernel import BRep_Tool
 from build123d.objects_curve import Polyline
 from build123d.objects_part import Box, Cone, Cylinder, Sphere, Torus
 from build123d.objects_sketch import Circle, Polygon, Rectangle, SlotOverall, Text
@@ -44,7 +43,8 @@ from build123d.topology.uv_write import (
     _sphere_map,
 )
 
-from OCP.Geom2d import Geom2d_BSplineCurve, Geom2d_Ellipse, Geom2d_Line
+from nanocct.Geom2d import Geom2d_BSplineCurve, Geom2d_Ellipse, Geom2d_Line
+from nanocct.BRep import BRep_Tool
 
 
 def numeric_length(shape, samples: int = 2000) -> float:

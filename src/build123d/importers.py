@@ -38,25 +38,25 @@ from pathlib import Path
 from typing import BinaryIO, Literal, TextIO, cast
 
 import svgpathtools
-from OCP.BinTools import BinTools
-from OCP.Bnd import Bnd_Box
-from OCP.BRep import BRep_Builder
-from OCP.BRepBndLib import BRepBndLib
-from OCP.BRepTools import BRepTools
-from OCP.gp import gp_Trsf
-from OCP.Quantity import Quantity_ColorRGBA
-from OCP.RWStl import RWStl
-from OCP.Standard import Standard_Failure
-from OCP.STEPCAFControl import STEPCAFControl_Reader
-from OCP.Storage import Storage_StreamReadError
-from OCP.TCollection import TCollection_AsciiString, TCollection_ExtendedString
-from OCP.TDataStd import TDataStd_Name
-from OCP.collections import Sequence_TDF_Label
-from OCP.TDF import TDF_Label
-from OCP.TDocStd import TDocStd_Document
-from OCP.TopAbs import TopAbs_FACE
-from OCP.TopExp import TopExp_Explorer
-from OCP.TopoDS import (
+from nanocct.BinTools import BinTools
+from nanocct.Bnd import Bnd_Box
+from nanocct.BRep import BRep_Builder
+from nanocct.BRepBndLib import BRepBndLib
+from nanocct.BRepTools import BRepTools
+from nanocct.gp import gp_Trsf
+from nanocct.Quantity import Quantity_ColorRGBA
+from nanocct.RWStl import RWStl
+from nanocct.Standard import Standard_Failure
+from nanocct.STEPCAFControl import STEPCAFControl_Reader
+from nanocct.Storage import Storage_StreamReadError
+from nanocct.TCollection import TCollection_AsciiString, TCollection_ExtendedString
+from nanocct.TDataStd import TDataStd_Name
+from nanocct.NCollection import NCollection_Sequence
+from nanocct.TDF import TDF_Label
+from nanocct.TDocStd import TDocStd_Document
+from nanocct.TopAbs import TopAbs_FACE
+from nanocct.TopExp import TopExp_Explorer
+from nanocct.TopoDS import (
     TopoDS_Compound,
     TopoDS_Edge,
     TopoDS_Face,
@@ -66,7 +66,7 @@ from OCP.TopoDS import (
     TopoDS_Vertex,
     TopoDS_Wire,
 )
-from OCP.XCAFDoc import (
+from nanocct.XCAFDoc import (
     XCAFDoc_ColorCurv,
     XCAFDoc_ColorGen,
     XCAFDoc_ColorSurf,
@@ -168,9 +168,9 @@ def import_step(filename: PathLike | str | bytes) -> Compound:
         """Extract name and format"""
         name = ""
         if label.IsAttribute(TDataStd_Name.GetID_s()):
-            std_name = TDataStd_Name()
-            found = label.FindAttribute(TDataStd_Name.GetID_s(), std_name)
+            found, attribute = label.FindAttribute(TDataStd_Name.GetID_s())
             if found:
+                std_name = cast(TDataStd_Name, attribute)
                 name = TCollection_AsciiString(std_name.Get()).ToCString()
         # Control characters are dropped. A "/" separates the levels of a
         # label path, in the viewer's object tree as in an assembly, so a
@@ -229,7 +229,7 @@ def import_step(filename: PathLike | str | bytes) -> Compound:
 
     def build_assembly(parent_tdf_label: TDF_Label | None = None) -> list[Shape]:
         """Recursively extract object into an assembly"""
-        sub_tdf_labels = Sequence_TDF_Label()
+        sub_tdf_labels = NCollection_Sequence[TDF_Label]()
         if parent_tdf_label is None:
             shape_tool.GetFreeShapes(sub_tdf_labels)
         else:

@@ -50,17 +50,17 @@ from ezdxf.filemanagement import new as new_dxf
 from ezdxf.lldxf.const import DXF2004, DXF2013
 from ezdxf.math import BSpline as DXFBSpline
 from ezdxf.math import Vec2
-from OCP.BRepLib import BRepLib
-from OCP.BRepTools import BRepTools_WireExplorer
-from OCP.Geom import Geom_BezierCurve, Geom_BSplineCurve
-from OCP.GeomConvert import GeomConvert
-from OCP.GeomConvert import GeomConvert_BSplineCurveToBezierCurve
-from OCP.gp import gp_Ax2, gp_Dir, gp_Pnt, gp_Vec, gp_XYZ
-from OCP.HLRAlgo import HLRAlgo_Projector
-from OCP.HLRBRep import HLRBRep_Algo, HLRBRep_HLRToShape
-from OCP.TopAbs import TopAbs_Orientation, TopAbs_ShapeEnum
-from OCP.TopExp import TopExp_Explorer
-from OCP.TopoDS import TopoDS
+from nanocct.BRepLib import BRepLib
+from nanocct.BRepTools import BRepTools_WireExplorer
+from nanocct.Geom import Geom_BezierCurve, Geom_BSplineCurve
+from nanocct.GeomConvert import GeomConvert
+from nanocct.GeomConvert import GeomConvert_BSplineCurveToBezierCurve
+from nanocct.gp import gp_Ax2, gp_Dir, gp_Pnt, gp_Vec, gp_XYZ
+from nanocct.HLRAlgo import HLRAlgo_Projector
+from nanocct.HLRBRep import HLRBRep_Algo, HLRBRep_HLRToShape
+from nanocct.TopAbs import TopAbs_Orientation, TopAbs_ShapeEnum
+from nanocct.TopExp import TopExp_Explorer
+from nanocct import TopoDS
 from typing_extensions import Self, sentinel
 
 from build123d.build_enums import Unit, GeomType
@@ -462,7 +462,6 @@ class ExportDXF(Export2D):
     exchanging CAD (Computer-Aided Design) data between different software
     applications.
 
-
     Args:
         version (str, optional): The DXF version to use for the output file.
             Defaults to ezdxf.DXF2013.
@@ -477,7 +476,6 @@ class ExportDXF(Export2D):
             (stroke width) for shapes, in millimeters. . Defaults to None.
         line_type (Optional[LineType], optional): e default line type for shapes.
             It should be a LineType enum or None.. Defaults to None.
-
 
     Example:
 
@@ -922,7 +920,6 @@ class ExportSVG(Export2D):
         dot_length (DotLength |  float, optional): The width of rendered dots in a
             Can be either a DotLength enum or a float value in tenths of an inch.
             Defaults to DotLength.INKSCAPE_COMPAT.
-
 
     Example:
 

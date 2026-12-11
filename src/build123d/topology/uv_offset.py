@@ -87,20 +87,24 @@ import warnings
 from math import asin, atan2, ceil, cos, degrees, hypot, pi, sin
 from typing import TYPE_CHECKING, NamedTuple
 
-from OCP.BRep import BRep_Builder, BRep_Tool
-from OCP.BRepAdaptor import BRepAdaptor_Curve2d, BRepAdaptor_Surface
-from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeEdge, BRepBuilderAPI_MakeFace
-from OCP.BRepOffsetAPI import BRepOffsetAPI_MakeOffset
-from OCP.Geom import Geom_RectangularTrimmedSurface, Geom_Surface, Geom_TrimmedCurve
-from OCP.GeomAbs import GeomAbs_JoinType
-from OCP.GeomConvert import GeomConvert
-from OCP.Standard import Standard_ConstructionError, Standard_Failure
-from OCP.StdFail import StdFail_NotDone
-from OCP.TopAbs import TopAbs_ShapeEnum
-from OCP.TopExp import TopExp_Explorer
-from OCP.TopLoc import TopLoc_Location
-from OCP.gp import gp_Pnt, gp_Pnt2d, gp_Vec, gp_Vec2d
-from OCP.TopoDS import TopoDS, TopoDS_Compound, TopoDS_Edge
+from nanocct.BRep import BRep_Builder, BRep_Tool
+from nanocct.BRepAdaptor import BRepAdaptor_Curve2d, BRepAdaptor_Surface
+from nanocct.BRepBuilderAPI import BRepBuilderAPI_MakeEdge, BRepBuilderAPI_MakeFace
+from nanocct.BRepOffsetAPI import BRepOffsetAPI_MakeOffset
+from nanocct.Geom import Geom_RectangularTrimmedSurface, Geom_Surface, Geom_TrimmedCurve
+from nanocct.GeomAbs import GeomAbs_JoinType
+from nanocct.GeomConvert import GeomConvert
+from nanocct.Standard import Standard_ConstructionError, Standard_Failure
+from nanocct.StdFail import StdFail_NotDone
+from nanocct.TopAbs import TopAbs_ShapeEnum
+from nanocct.TopExp import TopExp_Explorer
+from nanocct.TopLoc import TopLoc_Location
+from nanocct.gp import gp_Pnt, gp_Pnt2d, gp_Vec, gp_Vec2d
+from nanocct.TopoDS import (
+    TopoDS_Compound,
+    TopoDS_Edge,
+)
+from nanocct import TopoDS
 
 from build123d.build_enums import GeomType, Kind
 from build123d.geometry import (
@@ -1028,7 +1032,7 @@ def _closed_up(wire: Wire) -> Wire:
     loose = []
     for edge in edges:
         first, last = BRep_Tool.Range_s(edge.wrapped)
-        curve = BRep_Tool.Curve_s(edge.wrapped, first, last)
+        curve, first, last = BRep_Tool.Curve_s(edge.wrapped)
         spline = GeomConvert.CurveToBSplineCurve_s(
             Geom_TrimmedCurve(curve, first, last)
         )

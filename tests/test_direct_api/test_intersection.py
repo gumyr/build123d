@@ -506,7 +506,6 @@ cv1 = Curve() + [ed1, ed2, ed3]
 sk1 = Sketch() + [fc1, fc2, fc3]
 pt1 = Part() + [sl1, sl2, sl3]
 
-
 shape_compound_matrix = [
     Case(cp1, vl1, None, "non-coincident", None),
     Case(Pos(-0.5) * cp1, vl1, [Vertex], "intersecting", None),
@@ -1162,8 +1161,8 @@ class TestEmptyCompoundIntersect:
 
         Early return when compound has no elements.
         """
-        from OCP.TopoDS import TopoDS_Compound
-        from OCP.BRep import BRep_Builder
+        from nanocct.TopoDS import TopoDS_Compound
+        from nanocct.BRep import BRep_Builder
 
         # Create an actual empty OCCT compound (has wrapped but no children)
         builder = BRep_Builder()
@@ -1177,8 +1176,8 @@ class TestEmptyCompoundIntersect:
 
     def test_empty_compound_intersect_with_face(self):
         """Empty Compound.intersect(Face) returns None."""
-        from OCP.TopoDS import TopoDS_Compound
-        from OCP.BRep import BRep_Builder
+        from nanocct.TopoDS import TopoDS_Compound
+        from nanocct.BRep import BRep_Builder
 
         # Create an actual empty OCCT compound
         builder = BRep_Builder()
