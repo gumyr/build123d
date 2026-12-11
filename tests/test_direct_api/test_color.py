@@ -32,7 +32,7 @@ import math
 
 import numpy as np
 import pytest
-from OCP.Quantity import Quantity_ColorRGBA
+from nanocct.Quantity import Quantity_ColorRGBA
 
 from build123d.geometry import Color
 
@@ -277,7 +277,7 @@ class TestColorCategoricalSet:
         assert all(math.isclose(d, avg_diff, rel_tol=1e-2) for d in diffs)
 
     def test_starting_hue_as_float(self):
-        (r, g, b, _) = tuple(Color.categorical_set(1, starting_hue=0.25)[0])
+        r, g, b, _ = tuple(Color.categorical_set(1, starting_hue=0.25)[0])
         h = colorsys.rgb_to_hls(r, g, b)[0]
         assert math.isclose(h, 0.25, rel_tol=0.05)
 
@@ -303,14 +303,14 @@ class TestColorCategoricalSet:
     def test_constant_alpha_applied(self):
         colors = Color.categorical_set(3, alpha=0.7)
         for c in colors:
-            (_, _, _, a) = tuple(c)
+            _, _, _, a = tuple(c)
             assert math.isclose(a, 0.7, rel_tol=1e-6)
 
     def test_iterable_alpha_applied(self):
         alphas = (0.1, 0.5, 0.9)
         colors = Color.categorical_set(3, alpha=alphas)
         for a, c in zip(alphas, colors):
-            (_, _, _, returned_alpha) = tuple(c)
+            _, _, _, returned_alpha = tuple(c)
             assert math.isclose(a, returned_alpha, rel_tol=1e-6)
 
     def test_iterable_alpha_length_mismatch(self):
@@ -325,7 +325,7 @@ class TestColorCategoricalSet:
     def test_alpha_defaults_to_one(self):
         colors = Color.categorical_set(4)
         for c in colors:
-            (_, _, _, a) = tuple(c)
+            _, _, _, a = tuple(c)
             assert math.isclose(a, 1.0, rel_tol=1e-6)
 
 

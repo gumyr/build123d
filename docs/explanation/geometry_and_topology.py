@@ -35,10 +35,10 @@ license:
 from math import pi, sin
 from pathlib import Path
 
-from OCP.BRep import BRep_Tool
-from OCP.TopAbs import TopAbs_ShapeEnum
-from OCP.TopExp import TopExp_Explorer
-from OCP.TopoDS import TopoDS
+from nanocct.BRep import BRep_Tool
+from nanocct.TopAbs import TopAbs_ShapeEnum
+from nanocct.TopExp import TopExp_Explorer
+import nanocct.TopoDS as TopoDS
 
 from build123d import *
 from build123d.topology import Shape

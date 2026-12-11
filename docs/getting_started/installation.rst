@@ -130,12 +130,10 @@ with the tools the project's tests and checks use:
     cd build123d
     python -m pip install -e ".[development]"
 
-Type stubs for the kernel
-=========================
+Type information for the kernel
+===============================
 
-If you work directly with the OpenCascade layer, ``OCP``, the type stubs
-let an editor and a type checker understand it:
-
-.. code-block:: bash
-
-    python -m pip install "build123d[stubs]"
+If you work directly with the OpenCascade layer, ``nanocct``, an editor and a
+type checker understand it without anything more to install: the package
+carries its own type information. The ``build123d[stubs]`` extra from earlier
+releases is still accepted and installs nothing further.

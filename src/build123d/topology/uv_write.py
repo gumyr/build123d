@@ -93,16 +93,16 @@ from typing import TYPE_CHECKING, NamedTuple, TypeVar, cast
 
 from scipy.integrate import solve_ivp
 
-from OCP.BRep import BRep_Builder, BRep_Tool
-from OCP.BRepAdaptor import BRepAdaptor_Surface
-from OCP.BRepBuilderAPI import (
+from nanocct.BRep import BRep_Builder
+from nanocct.BRepAdaptor import BRepAdaptor_Surface
+from nanocct.BRepBuilderAPI import (
     BRepBuilderAPI_MakeEdge,
     BRepBuilderAPI_MakeFace,
     BRepBuilderAPI_MakeVertex,
 )
-from OCP.BRepLib import BRepLib
-from OCP.Geom import Geom_RectangularTrimmedSurface, Geom_Surface
-from OCP.Geom2d import (
+from nanocct.BRepLib import BRepLib
+from nanocct.Geom import Geom_RectangularTrimmedSurface, Geom_Surface
+from nanocct.Geom2d import (
     Geom2d_BSplineCurve,
     Geom2d_Circle,
     Geom2d_Curve,
@@ -110,14 +110,21 @@ from OCP.Geom2d import (
     Geom2d_Line,
     Geom2d_TrimmedCurve,
 )
-from OCP.Geom2dConvert import Geom2dConvert
-from OCP.GeomAbs import GeomAbs_Shape
-from OCP.GeomAPI import GeomAPI
-from OCP.IntTools import IntTools_FClass2d
-from OCP.gp import gp_Ax22d, gp_Dir2d, gp_Pln, gp_Pnt, gp_Pnt2d
-from OCP.TopAbs import TopAbs_Orientation, TopAbs_State
-from OCP.TopLoc import TopLoc_Location
-from OCP.TopoDS import TopoDS, TopoDS_Edge, TopoDS_Face, TopoDS_Vertex, TopoDS_Wire
+from nanocct.Geom2dConvert import Geom2dConvert
+from nanocct.GeomAbs import GeomAbs_Shape
+from nanocct.GeomAPI import GeomAPI
+from nanocct.IntTools import IntTools_FClass2d
+from nanocct.gp import gp_Ax22d, gp_Dir2d, gp_Pln, gp_Pnt, gp_Pnt2d
+from nanocct.TopAbs import TopAbs_Orientation, TopAbs_State
+from nanocct.TopLoc import TopLoc_Location
+from nanocct.TopoDS import (
+    TopoDS_Edge,
+    TopoDS_Face,
+    TopoDS_Vertex,
+    TopoDS_Wire,
+)
+from nanocct import TopoDS
+from nanocct.BRep import BRep_Tool
 
 from build123d.build_enums import GeomType, Keep
 from build123d.geometry import TOLERANCE, Location, Matrix, Plane, Vector, VectorLike
@@ -445,8 +452,7 @@ class UVFrame:
             ValueError: the interpolated image cannot be brought within the
                 tolerance
         """
-        first, last = BRep_Tool.Range_s(edge.wrapped)
-        curve = BRep_Tool.Curve_s(edge.wrapped, first, last)
+        curve, first, last = BRep_Tool.Curve_s(edge.wrapped)
         if isinstance(self.mapping, Matrix):
             image, first, last = _affine_image(
                 GeomAPI.To2d_s(curve, gp_Pln()), first, last, self.mapping
@@ -472,7 +478,7 @@ class UVFrame:
             lifted = Edge.make_spline(
                 list[VectorLike](uvs), parameters=params, tol=1e-9
             )
-            spline = BRep_Tool.Curve_s(lifted.wrapped, float(), float())
+            spline = BRep_Tool.Curve_s(lifted.wrapped)[0]
             # check midway between samples, in 3D
             error = max(
                 (
@@ -982,8 +988,7 @@ class UVFrame:
         with the other edges that end there, rather than on its own.
         """
         surface = self._surface if surface is None else surface
-        first, last = BRep_Tool.Range_s(lifted.wrapped)
-        curve = BRep_Tool.Curve_s(lifted.wrapped, first, last)
+        curve, first, last = BRep_Tool.Curve_s(lifted.wrapped)
         pcurve = GeomAPI.To2d_s(curve, gp_Pln())
         points = [pcurve.Value(first + (last - first) * i / 4) for i in range(5)]
         along_v = all(abs(p.X() - points[0].X()) < 1e-9 for p in points)
@@ -1044,7 +1049,7 @@ class UVFrame:
             # over the range the edge got, which for a periodic pcurve the
             # kernel may have moved by whole periods
             first, last = BRep_Tool.Range_s(edge)
-            fitted = BRep_Tool.Curve_s(edge, first, last)
+            fitted, first, last = BRep_Tool.Curve_s(edge)
             for vertex, parameter in zip(ends, (first, last)):
                 vertices.cover(vertex, fitted.Value(parameter))
         return Edge(edge)
@@ -1291,7 +1296,7 @@ def _split_all(shape: Piece, cutter: Plane) -> list[Piece]:
 def _meets_itself(edge: Edge) -> bool:
     """Whether a uv-plane edge is closed: it ends where it starts"""
     first, last = BRep_Tool.Range_s(edge.wrapped)
-    curve = BRep_Tool.Curve_s(edge.wrapped, first, last)
+    curve, first, last = BRep_Tool.Curve_s(edge.wrapped)
     return curve.Value(first).Distance(curve.Value(last)) < 1e-9
 
 
@@ -1299,7 +1304,7 @@ def _halves(edge: Edge) -> list[Edge]:
     """An edge as two, each half its parameter range, in the direction of
     its curve"""
     first, last = BRep_Tool.Range_s(edge.wrapped)
-    curve = BRep_Tool.Curve_s(edge.wrapped, first, last)
+    curve, first, last = BRep_Tool.Curve_s(edge.wrapped)
     middle = (first + last) / 2
     return [
         Edge(BRepBuilderAPI_MakeEdge(curve, low, high).Edge())

@@ -70,17 +70,17 @@ from typing import cast as tcast
 from typing import overload
 
 import numpy as np
-import OCP.GeomAbs as ga
-import OCP.TopAbs as ta
+import nanocct.GeomAbs as ga
+import nanocct.TopAbs as ta
 from anytree import NodeMixin, RenderTree
 from IPython.lib.pretty import RepresentationPrinter, pretty
-from OCP.Bnd import Bnd_OBB
-from OCP.BOPAlgo import BOPAlgo_GlueEnum
-from OCP.BRep import BRep_TEdge, BRep_Tool
-from OCP.BRepAdaptor import BRepAdaptor_Curve, BRepAdaptor_Surface
-from OCP.GCPnts import GCPnts_AbscissaPoint
-from OCP.GeomAdaptor import GeomAdaptor_Curve
-from OCP.BRepAlgoAPI import (
+from nanocct.Bnd import Bnd_OBB
+from nanocct.BOPAlgo import BOPAlgo_GlueEnum
+from nanocct.BRep import BRep_TEdge
+from nanocct.BRepAdaptor import BRepAdaptor_Curve, BRepAdaptor_Surface
+from nanocct.GCPnts import GCPnts_AbscissaPoint
+from nanocct.GeomAdaptor import GeomAdaptor_Curve
+from nanocct.BRepAlgoAPI import (
     BRepAlgoAPI_BooleanOperation,
     BRepAlgoAPI_Common,
     BRepAlgoAPI_Cut,
@@ -88,7 +88,7 @@ from OCP.BRepAlgoAPI import (
     BRepAlgoAPI_Section,
     BRepAlgoAPI_Splitter,
 )
-from OCP.BRepBuilderAPI import (
+from nanocct.BRepBuilderAPI import (
     BRepBuilderAPI_Copy,
     BRepBuilderAPI_GTransform,
     BRepBuilderAPI_MakeFace,
@@ -99,28 +99,38 @@ from OCP.BRepBuilderAPI import (
     BRepBuilderAPI_Transform,
     BRepBuilderAPI_Transformed,
 )
-from OCP.BRepCheck import BRepCheck_Analyzer
-from OCP.BRepExtrema import BRepExtrema_DistShapeShape
-from OCP.BRepGProp import BRepGProp, BRepGProp_Face
-from OCP.BRepIntCurveSurface import BRepIntCurveSurface_Inter
-from OCP.BRepMesh import BRepMesh_IncrementalMesh
-from OCP.BRepPrimAPI import BRepPrimAPI_MakeHalfSpace
-from OCP.BRepTools import BRepTools
-from OCP.gce import gce_MakeLin
-from OCP.GeomAPI import GeomAPI_ProjectPointOnSurf
-from OCP.GeomLib import GeomLib_IsPlanarSurface
-from OCP.gp import gp_Ax1, gp_Ax2, gp_Dir, gp_Pnt, gp_Trsf, gp_TrsfForm, gp_Vec, gp_XYZ
-from OCP.GProp import GProp_GProps
-from OCP.ShapeAnalysis import ShapeAnalysis_Curve, ShapeAnalysis_Shell
-from OCP.ShapeCustom import ShapeCustom, ShapeCustom_RestrictionParameters
-from OCP.ShapeFix import ShapeFix_Shape
-from OCP.ShapeUpgrade import ShapeUpgrade_UnifySameDomain
-from OCP.Standard import Standard_Failure
-from OCP.TopAbs import TopAbs_Orientation, TopAbs_ShapeEnum
-from OCP.TopExp import TopExp, TopExp_Explorer
-from OCP.TopLoc import TopLoc_Location
-from OCP.TopoDS import (
-    TopoDS,
+from nanocct.BRepCheck import BRepCheck_Analyzer
+from nanocct.BRepExtrema import BRepExtrema_DistShapeShape
+from nanocct.BRepGProp import BRepGProp, BRepGProp_Face
+from nanocct.BRepIntCurveSurface import BRepIntCurveSurface_Inter
+from nanocct.BRepMesh import BRepMesh_IncrementalMesh
+from nanocct.BRepPrimAPI import BRepPrimAPI_MakeHalfSpace
+from nanocct.BRepTools import BRepTools
+from nanocct.gce import gce_MakeLin
+from nanocct.GeomAPI import GeomAPI_ProjectPointOnSurf
+from nanocct.GeomLib import GeomLib_IsPlanarSurface
+from nanocct.gp import (
+    gp_Ax1,
+    gp_Ax2,
+    gp_Dir,
+    gp_Pnt,
+    gp_Trsf,
+    gp_TrsfForm,
+    gp_Vec,
+    gp_XYZ,
+)
+from nanocct.GProp import GProp_GProps
+from nanocct.ShapeAnalysis import ShapeAnalysis_Curve, ShapeAnalysis_Shell
+from nanocct.ShapeCustom import ShapeCustom, ShapeCustom_RestrictionParameters
+from nanocct.ShapeFix import ShapeFix_Shape
+
+# OCCT #1541 workaround; back to nanocct.ShapeUpgrade once OCCT is fixed
+from nanocct.AddOns.ShapeClean import ShapeUpgrade_UnifySameDomain
+from nanocct.Standard import Standard_Failure
+from nanocct.TopAbs import TopAbs_Orientation, TopAbs_ShapeEnum
+from nanocct.TopExp import TopExp, TopExp_Explorer
+from nanocct.TopLoc import TopLoc_Location
+from nanocct.TopoDS import (
     TopoDS_Builder,
     TopoDS_Compound,
     TopoDS_Edge,
@@ -132,11 +142,13 @@ from OCP.TopoDS import (
     TopoDS_Vertex,
     TopoDS_Wire,
 )
-from OCP.collections import (
-    IndexedDataMap_TopoDS_Shape_List_TopoDS_Shape_TopTools_ShapeMapHasher,
+from nanocct import TopoDS
+from nanocct.NCollection import (
+    NCollection_IndexedDataMap,
+    NCollection_List,
 )
-from OCP.collections import List_TopoDS_Shape
-from OCP.TopTools import TopTools_ShapeMapHasher
+from nanocct.TopTools import TopTools_ShapeMapHasher
+from nanocct.BRep import BRep_Tool
 from typing_extensions import Self, TypeVar, deprecated
 
 from bd_materials import FinishedMaterial, resolve as resolve_material
@@ -171,7 +183,6 @@ from build123d.geometry import (
 from build123d.pack_utils import _pack2d
 
 from .history import ShapeHistory
-from .kernel import list_shapes
 
 if TYPE_CHECKING:  # pragma: no cover
     from build123d.build_part import BuildPart  # pylint: disable=R0801
@@ -621,9 +632,9 @@ class Shape(NodeMixin, Generic[TOPODS]):
             shape = shape_stack.pop(0)
 
             # Create an empty indexed data map to store the edges and their corresponding faces.
-            shape_map = (
-                IndexedDataMap_TopoDS_Shape_List_TopoDS_Shape_TopTools_ShapeMapHasher()
-            )
+            shape_map = NCollection_IndexedDataMap[
+                TopoDS_Shape, NCollection_List[TopoDS_Shape], TopTools_ShapeMapHasher
+            ]()
 
             # Fill the map with edges and their associated faces in the given shape. Each edge in
             # the map is associated with a list of faces that share that edge.
@@ -2611,7 +2622,7 @@ class Shape(NodeMixin, Generic[TOPODS]):
                 "Several tools leave the pieces with no top or bottom; use keep=Keep.ALL"
             )
 
-        shape_list = List_TopoDS_Shape()
+        shape_list = NCollection_List[TopoDS_Shape]()
         shape_list.Append(self.wrapped)
 
         # Define the splitting tool(s). A lone plane becomes an unbounded face,
@@ -2633,7 +2644,7 @@ class Shape(NodeMixin, Generic[TOPODS]):
 
         tool = tools[0]
         trim_tool = planar_face(tool) if isinstance(tool, Plane) else tool.wrapped
-        tool_list = List_TopoDS_Shape()
+        tool_list = NCollection_List[TopoDS_Shape]()
         for a_tool in tools:
             tool_list.Append(
                 planar_face(a_tool) if isinstance(a_tool, Plane) else a_tool.wrapped
@@ -3256,12 +3267,12 @@ class Shape(NodeMixin, Generic[TOPODS]):
         # The base of the operation
         base = args[0] if isinstance(args, (list, tuple)) else args
 
-        arg = List_TopoDS_Shape()
+        arg = NCollection_List[TopoDS_Shape]()
         for obj in args:
             if not obj.is_empty:
                 arg.Append(obj._wrapped)
 
-        tool = List_TopoDS_Shape()
+        tool = NCollection_List[TopoDS_Shape]()
         for obj in tools:
             if not obj.is_empty:
                 tool.Append(obj._wrapped)
@@ -3387,7 +3398,6 @@ class Shape(NodeMixin, Generic[TOPODS]):
         - vertices that are subjects of V/E, V/F interferences
         - new edges that are subjects of F/F interferences
         - edges that are Common Blocks
-
 
         Args:
             other (Union[Vertex, Edge, Wire, Face]): shape to section with
@@ -3692,9 +3702,9 @@ def topo_distance_to(
 
     if peer_type == "Vertex":
         vertex_neighbors: dict[Shape, set[Shape]] = {peer: set() for peer in peers}
-        vertex_edge_map = (
-            IndexedDataMap_TopoDS_Shape_List_TopoDS_Shape_TopTools_ShapeMapHasher()
-        )
+        vertex_edge_map = NCollection_IndexedDataMap[
+            TopoDS_Shape, NCollection_List[TopoDS_Shape], TopTools_ShapeMapHasher
+        ]()
         TopExp.MapShapesAndAncestors_s(
             parent.wrapped,
             ta.TopAbs_VERTEX,
@@ -3708,9 +3718,7 @@ def topo_distance_to(
             if vertex_peer is None:
                 continue
 
-            for edge_wrapped in list_shapes(
-                vertex_edge_map.FindFromKey(vertex_wrapped)
-            ):
+            for edge_wrapped in list(vertex_edge_map.FindFromKey(vertex_wrapped)):
                 edge = TopoDS.Edge(edge_wrapped)
                 vertex0 = TopoDS_Vertex()
                 vertex1 = TopoDS_Vertex()
@@ -3721,9 +3729,9 @@ def topo_distance_to(
                     if neighbor is not None and neighbor != vertex_peer:
                         vertex_neighbors[vertex_peer].add(neighbor)
     else:
-        connector_peer_map = (
-            IndexedDataMap_TopoDS_Shape_List_TopoDS_Shape_TopTools_ShapeMapHasher()
-        )
+        connector_peer_map = NCollection_IndexedDataMap[
+            TopoDS_Shape, NCollection_List[TopoDS_Shape], TopTools_ShapeMapHasher
+        ]()
         TopExp.MapShapesAndAncestors_s(
             parent.wrapped,
             connector_enum_lut[peer_type],
@@ -3737,7 +3745,7 @@ def topo_distance_to(
         for index in range(connector_peer_map.Extent()):
             connector = connector_peer_map.FindKey(index + 1)
             connected_peers = []
-            for peer_wrapped in list_shapes(connector_peer_map.FindFromKey(connector)):
+            for peer_wrapped in list(connector_peer_map.FindFromKey(connector)):
                 peer = peer_lookup.get(shape_hasher(peer_wrapped))
                 if peer is None:
                     continue
@@ -4957,11 +4965,11 @@ def _topods_bool_op(
     """
     args = list(args)
     tools = list(tools)
-    arg = List_TopoDS_Shape()
+    arg = NCollection_List[TopoDS_Shape]()
     for obj in args:
         arg.Append(obj)
 
-    tool = List_TopoDS_Shape()
+    tool = NCollection_List[TopoDS_Shape]()
     for obj in tools:
         tool.Append(obj)
 

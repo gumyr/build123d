@@ -92,24 +92,28 @@ from os import PathLike, fsdecode
 from typing import Literal
 from uuid import UUID
 
-import OCP.TopAbs as ta
+import nanocct.TopAbs as ta
 from lib3mf import Lib3MF
-from OCP.BRep import BRep_Tool
-from OCP.BRepBuilderAPI import (
+from nanocct.BRepBuilderAPI import (
     BRepBuilderAPI_Copy,
     BRepBuilderAPI_MakeFace,
     BRepBuilderAPI_MakePolygon,
     BRepBuilderAPI_MakeSolid,
     BRepBuilderAPI_Sewing,
 )
-from OCP.BRepGProp import BRepGProp
-from OCP.BRepMesh import BRepMesh_IncrementalMesh
-from OCP.gp import gp_Pnt
-from OCP.GProp import GProp_GProps
-from OCP.TopAbs import TopAbs_ShapeEnum
-from OCP.TopExp import TopExp_Explorer
-from OCP.TopLoc import TopLoc_Location
-from OCP.TopoDS import TopoDS, TopoDS_Compound, TopoDS_Shell
+from nanocct.BRepGProp import BRepGProp
+from nanocct.BRepMesh import BRepMesh_IncrementalMesh
+from nanocct.gp import gp_Pnt
+from nanocct.GProp import GProp_GProps
+from nanocct.TopAbs import TopAbs_ShapeEnum
+from nanocct.TopExp import TopExp_Explorer
+from nanocct.TopLoc import TopLoc_Location
+from nanocct.TopoDS import (
+    TopoDS_Compound,
+    TopoDS_Shell,
+)
+from nanocct import TopoDS
+from nanocct.BRep import BRep_Tool
 
 from build123d.build_enums import MeshType, Unit
 from build123d.geometry import TOLERANCE, Color, Location

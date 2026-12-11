@@ -40,22 +40,23 @@ from __future__ import annotations
 from collections.abc import Callable, Iterable
 from typing import Protocol
 
-import OCP.TopAbs as ta
-from OCP.BRepAlgoAPI import BRepAlgoAPI_BuilderAlgo
-from OCP.BRepBuilderAPI import BRepBuilderAPI_Sewing
-from OCP.BRepTools import BRepTools_History
-from OCP.ShapeUpgrade import ShapeUpgrade_UnifySameDomain
-from OCP.TopExp import TopExp
-from OCP.TopoDS import TopoDS_Shape
-from OCP.collections import (
-    DataMap_TopoDS_Shape_TopoDS_Shape_TopTools_ShapeMapHasher,
-    IndexedMap_TopoDS_Shape_TopTools_ShapeMapHasher,
-    List_TopoDS_Shape,
-    Map_TopoDS_Shape_TopTools_ShapeMapHasher,
-)
-from typing_extensions import Self
+import nanocct.TopAbs as ta
+from nanocct.BRepAlgoAPI import BRepAlgoAPI_BuilderAlgo
+from nanocct.BRepBuilderAPI import BRepBuilderAPI_Sewing
+from nanocct.BRepTools import BRepTools_History
 
-from .kernel import list_shapes
+# OCCT #1541 workaround; back to nanocct.ShapeUpgrade once OCCT is fixed
+from nanocct.AddOns.ShapeClean import ShapeUpgrade_UnifySameDomain
+from nanocct.TopExp import TopExp
+from nanocct.TopoDS import TopoDS_Shape
+from nanocct.NCollection import (
+    NCollection_DataMap,
+    NCollection_IndexedMap,
+    NCollection_List,
+    NCollection_Map,
+)
+from nanocct.TopTools import TopTools_ShapeMapHasher
+from typing_extensions import Self
 
 # The sub-shape types BRepTools_History records; wires, shells and compounds
 # are containers and are not tracked
@@ -66,26 +67,26 @@ class MakeShapeLike(Protocol):
     """The history interface every BRepBuilderAPI_MakeShape descendant has."""
 
     # pylint: disable=invalid-name,missing-function-docstring
-    def Generated(self, shape: TopoDS_Shape, /) -> List_TopoDS_Shape: ...
-    def Modified(self, shape: TopoDS_Shape, /) -> List_TopoDS_Shape: ...
+    def Generated(self, shape: TopoDS_Shape, /) -> NCollection_List[TopoDS_Shape]: ...
+    def Modified(self, shape: TopoDS_Shape, /) -> NCollection_List[TopoDS_Shape]: ...
 
 
 def _answers(
-    query: Callable[[TopoDS_Shape], List_TopoDS_Shape], shape: TopoDS_Shape
+    query: Callable[[TopoDS_Shape], NCollection_List[TopoDS_Shape]], shape: TopoDS_Shape
 ) -> list[TopoDS_Shape]:
     """What an algorithm says about one sub-shape, or nothing if it will not say."""
     # OCP binds each OCCT failure straight to Exception, with no common base:
     # BRepFilletAPI_MakeFillet2d raises Standard_Failure on one build and
     # Standard_TypeMismatch on another when asked about a vertex or a face
     try:
-        return list_shapes(query(shape))
+        return list(query(shape))
     except Exception:  # pylint: disable=broad-exception-caught
         return []
 
 
 def tracked_subshapes(shapes: Iterable[TopoDS_Shape]) -> list[TopoDS_Shape]:
     """Every distinct vertex, edge, face and solid of the given shapes."""
-    found = IndexedMap_TopoDS_Shape_TopTools_ShapeMapHasher()
+    found = NCollection_IndexedMap[TopoDS_Shape, TopTools_ShapeMapHasher]()
     for shape in shapes:
         if shape is None or shape.IsNull():
             continue
@@ -160,7 +161,7 @@ class ShapeHistory:
         """
         inputs = list(inputs)
         history = cls(before=inputs)
-        present = Map_TopoDS_Shape_TopTools_ShapeMapHasher()
+        present = NCollection_Map[TopoDS_Shape, TopTools_ShapeMapHasher]()
         for sub in tracked_subshapes([result]):
             present.Add(sub)
         for sub in tracked_subshapes(inputs):
@@ -186,7 +187,7 @@ class ShapeHistory:
         """
         inputs = list(inputs)
         history = cls(before=inputs)
-        present = Map_TopoDS_Shape_TopTools_ShapeMapHasher()
+        present = NCollection_Map[TopoDS_Shape, TopTools_ShapeMapHasher]()
         for sub in tracked_subshapes([sewing.SewedShape()]):
             present.Add(sub)
         for sub in tracked_subshapes(inputs):
@@ -214,7 +215,9 @@ class ShapeHistory:
         after_location = after.Location()
         before_to_local = before_location.Inverted()
         after_to_local = after_location.Inverted()
-        placed = DataMap_TopoDS_Shape_TopoDS_Shape_TopTools_ShapeMapHasher()
+        placed = NCollection_DataMap[
+            TopoDS_Shape, TopoDS_Shape, TopTools_ShapeMapHasher
+        ]()
         for sub in tracked_subshapes([after]):
             placed.Bind(sub.Moved(after_to_local), sub)
         for sub in tracked_subshapes([before]):
@@ -316,13 +319,13 @@ class ShapeHistory:
         """What an input sub-shape was rebuilt into, if anything."""
         if not BRepTools_History.IsSupportedType_s(shape):
             return []
-        return list_shapes(self.wrapped.Modified(shape))
+        return list(self.wrapped.Modified(shape))
 
     def generated(self, shape: TopoDS_Shape) -> list[TopoDS_Shape]:
         """What was made from an input sub-shape, if anything."""
         if not BRepTools_History.IsSupportedType_s(shape):
             return []
-        return list_shapes(self.wrapped.Generated(shape))
+        return list(self.wrapped.Generated(shape))
 
     def is_removed(self, shape: TopoDS_Shape) -> bool:
         """Was an input sub-shape removed by the operation?"""
@@ -344,11 +347,13 @@ class Trace:
     """
 
     def __init__(self, history: ShapeHistory, inputs: Iterable[TopoDS_Shape]):
-        self.untouched = Map_TopoDS_Shape_TopTools_ShapeMapHasher()
-        self.modified_from = DataMap_TopoDS_Shape_TopoDS_Shape_TopTools_ShapeMapHasher()
-        self.generated_from = (
-            DataMap_TopoDS_Shape_TopoDS_Shape_TopTools_ShapeMapHasher()
-        )
+        self.untouched = NCollection_Map[TopoDS_Shape, TopTools_ShapeMapHasher]()
+        self.modified_from = NCollection_DataMap[
+            TopoDS_Shape, TopoDS_Shape, TopTools_ShapeMapHasher
+        ]()
+        self.generated_from = NCollection_DataMap[
+            TopoDS_Shape, TopoDS_Shape, TopTools_ShapeMapHasher
+        ]()
         for sub in tracked_subshapes(inputs):
             self.untouched.Add(sub)
             for shape in history.modified(sub):

@@ -34,7 +34,7 @@ from typing import TypeAlias
 
 from typing_extensions import deprecated
 
-from OCP.GccEnt import (
+from nanocct.GccEnt import (
     GccEnt_enclosed,
     GccEnt_enclosing,
     GccEnt_outside,

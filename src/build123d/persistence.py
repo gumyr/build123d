@@ -33,10 +33,9 @@ import copyreg
 import io
 import struct
 
-from OCP.BinTools import BinTools
-from OCP.gp import gp_Quaternion, gp_Trsf, gp_Vec
-from OCP.TopLoc import TopLoc_Location
-from OCP.TopoDS import (
+from nanocct.gp import gp_Quaternion, gp_Trsf, gp_Vec
+from nanocct.TopLoc import TopLoc_Location
+from nanocct.TopoDS import (
     TopoDS_Compound,
     TopoDS_CompSolid,
     TopoDS_Edge,
@@ -47,6 +46,7 @@ from OCP.TopoDS import (
     TopoDS_Vertex,
     TopoDS_Wire,
 )
+from nanocct.BinTools import BinTools
 
 from build123d.topology import downcast
 
@@ -55,10 +55,7 @@ def serialize_shape(shape: TopoDS_Shape) -> bytes:
     """
     Serialize a OCP shape, this method can be used to provide a custom serialization algo for pickle
     """
-    bio = io.BytesIO()
-    BinTools.Write_s(shape, bio)
-    buffer = bio.getvalue()
-    return buffer
+    return BinTools.Write_s(shape)
 
 
 def deserialize_shape(buffer: bytes) -> TopoDS_Shape:

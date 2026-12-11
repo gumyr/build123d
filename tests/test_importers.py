@@ -13,8 +13,8 @@ from typing import Callable
 from unittest.mock import MagicMock, patch
 
 import pytest
-from OCP.BRepMesh import BRepMesh_IncrementalMesh
-from OCP.TopoDS import TopoDS_Edge
+from nanocct.BRepMesh import BRepMesh_IncrementalMesh
+from nanocct.TopoDS import TopoDS_Edge
 
 from build123d import (
     BuildLine,

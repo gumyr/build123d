@@ -49,10 +49,10 @@ from build123d.topology import (
     Wire,
 )
 import build123d
-from OCP.BRepOffsetAPI import BRepOffsetAPI_DraftAngle
-from OCP.StdFail import StdFail_NotDone
-from OCP.TopAbs import TopAbs_Orientation
-from OCP.TopoDS import TopoDS_Shape
+from nanocct.BRepOffsetAPI import BRepOffsetAPI_DraftAngle
+from nanocct.StdFail import StdFail_NotDone
+from nanocct.TopAbs import TopAbs_Orientation
+from nanocct.TopoDS import TopoDS_Shape
 
 
 class TestSolid(unittest.TestCase):
