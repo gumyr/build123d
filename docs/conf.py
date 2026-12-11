@@ -131,15 +131,15 @@ html_baseurl = os.environ.get(
     "https://build123d.readthedocs.io/en/latest/",
 )
 # Read the Docs uses a numeric Git identifier for pull-request previews, which
-# isn't a branch in the upstream repository. Link those previews to dev.
+# isn't a branch in the upstream repository. Link those previews to main.
 github_version = (
-    "dev"
+    "main"
     if os.environ.get("READTHEDOCS_VERSION_TYPE") == "external"
-    else os.environ.get("READTHEDOCS_GIT_IDENTIFIER", "dev")
+    else os.environ.get("READTHEDOCS_GIT_IDENTIFIER", "main")
 )
 html_context = {
     "display_github": True,
-    "github_user": "gumyr",
+    "github_user": "build123d",
     "github_repo": "build123d",
     "github_version": github_version,
     "conf_py_path": "/docs/",

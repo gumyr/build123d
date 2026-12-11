@@ -91,7 +91,7 @@ from OCP.BRepPrimAPI import (
 )
 from OCP.ChFiDS import ChFiDS_ErrorStatus
 from OCP.GeomAbs import GeomAbs_Intersection, GeomAbs_JoinType
-from OCP.gp import gp_Ax2, gp_Pln, gp_Pnt, gp_Vec
+from OCP.gp import gp_Pln, gp_Pnt, gp_Vec
 from OCP.GProp import GProp_GProps
 from OCP.ShapeFix import ShapeFix_Solid
 from OCP.Standard import Standard_Failure, Standard_TypeMismatch
@@ -119,6 +119,7 @@ from build123d.build_enums import (
     GeomType,
     Keep,
     Kind,
+    SweepFrame,
     Transition,
     Until,
     Unit,
@@ -151,7 +152,14 @@ from .shape_core import (
     _make_topods_compound_from_shapes,
 )
 from .history import ShapeHistory
-from .two_d import Face, Mixin2D, Shell, sort_wires_by_build_order
+from .two_d import (
+    Face,
+    Mixin2D,
+    Shell,
+    _frame_for_is_frenet,
+    _set_sweep_mode,
+    sort_wires_by_build_order,
+)
 from .utils import (
     _extrude_topods_shape,
     _make_loft,
@@ -1225,26 +1233,6 @@ class Solid(Mixin3D[TopoDS_Solid]):
         return ShapeFix_Solid().SolidFromShell(shell.wrapped)
 
     @classmethod
-    def _set_sweep_mode(
-        cls,
-        builder: BRepOffsetAPI_MakePipeShell,
-        path: Wire | Edge,
-        binormal: Vector | Wire | Edge,
-    ) -> bool:
-        rotate = False
-
-        if isinstance(binormal, Vector):
-            coordinate_system = gp_Ax2()
-            coordinate_system.SetLocation(path.start_point().to_pnt())
-            coordinate_system.SetDirection(binormal.to_dir())
-            builder.SetMode(coordinate_system)
-            rotate = True
-        elif isinstance(binormal, (Wire, Edge)):
-            builder.SetMode(Wire(binormal).wrapped, True)
-
-        return rotate
-
-    @classmethod
     def extrude(cls, obj: Face, direction: VectorLike) -> Solid:
         """extrude
 
@@ -1270,6 +1258,7 @@ class Solid(Mixin3D[TopoDS_Solid]):
         normal: VectorLike,
         angle: float,
         inner_wires: list[Wire] | None = None,
+        tolerance: float = TOLERANCE,
     ) -> Solid:
         """Extrude with Rotation
 
@@ -1283,6 +1272,8 @@ class Solid(Mixin3D[TopoDS_Solid]):
             angle (float): the angle to rotate through while extruding
             inner_wires (list[Wire], optional): holes - only used if section is of type Wire.
                 Defaults to None.
+            tolerance (float, optional): how closely the twisted surface follows
+                the true twist. Defaults to TOLERANCE.
 
         Returns:
             Solid: extruded object
@@ -1307,6 +1298,7 @@ class Solid(Mixin3D[TopoDS_Solid]):
             """Helper function"""
             extrude_builder = BRepOffsetAPI_MakePipeShell(spine)
             extrude_builder.SetMode(aux_spine, False)  # auxiliary spine
+            extrude_builder.SetTolerance(tolerance, tolerance, 1e-2)
             extrude_builder.Add(wire)
             extrude_builder.Build()
             extrude_builder.MakeSolid()
@@ -2010,49 +2002,106 @@ class Solid(Mixin3D[TopoDS_Solid]):
         cls,
         section: Face | Wire,
         path: Wire | Edge,
+        *,
         inner_wires: list[Wire] | None = None,
         make_solid: bool = True,
-        is_frenet: bool = False,
-        mode: Vector | Wire | Edge | None = None,
         transition: Transition = Transition.TRANSFORMED,
+        frame: SweepFrame = SweepFrame.CORRECTED,
+        normal: VectorLike | None = None,
+        binormal: VectorLike | None = None,
+        support: Face | Shell | None = None,
+        guide: Edge | Wire | None = None,
+        tolerance: float = TOLERANCE,
+        is_frenet: bool | None = None,
+        mode: Vector | Wire | Edge | None = None,
     ) -> Solid:
         """Sweep
 
         Sweep the given cross section into a prismatic solid along the provided path
 
-        The is_frenet parameter controls how the profile orientation changes as it
-        follows along the sweep path. If is_frenet is False, the orientation of the
-        profile is kept consistent from point to point. The resulting shape has the
-        minimum possible twisting. Unintuitively, when a profile is swept along a
-        helix, this results in the orientation of the profile slowly creeping
-        (rotating) as it follows the helix. Setting is_frenet to True prevents this.
+        How the section is carried along the path is chosen by ``frame`` or by
+        one of ``normal``, ``binormal``, ``support`` and ``guide``; only one
+        of the four may be given.
 
-        If is_frenet is True the orientation of the profile is based on the local
-        curvature and tangency vectors of the path. This keeps the orientation of the
-        profile consistent when sweeping along a helix (because the curvature vector of
-        a straight helix always points to its axis). However, when path is not a helix,
-        the resulting shape can have strange looking twists sometimes. For more
-        information, see Frenet Serret formulas
+        With SweepFrame.CORRECTED, the default, the orientation of the
+        section is kept consistent from point to point, which gives the least
+        twist. Unintuitively, when a section is swept along a helix this lets
+        its orientation creep slowly as it follows the helix.
+
+        With SweepFrame.FRENET the orientation of the section is taken from
+        the local curvature and tangent of the path. This holds the section
+        steady along a helix, as the curvature vector of a helix always points
+        at its axis, but along other paths it can twist the shape strangely.
+        See the Frenet Serret formulas
         http://en.wikipedia.org/wiki/Frenet%E2%80%93Serret_formulas.
+
+        With SweepFrame.FIXED the section is carried without turning, so every
+        section is parallel to the first. ``normal`` does the same after
+        turning the section to face the given direction.
+
+        ``binormal`` is a direction the section stays upright against while
+        it turns to follow the path, as a rail does round a bend on level
+        ground. ``support`` holds the section at a constant angle to a surface
+        the path lies on, and ``guide`` turns the section towards a second
+        curve.
 
         Args:
             section (Union[Face, Wire]): cross section to sweep
             path (Union[Wire, Edge]): sweep path
             inner_wires (list[Wire]): holes - only used if section is a wire
             make_solid (bool, optional): return Solid or Shell. Defaults to True.
-            is_frenet (bool, optional): Frenet mode. Defaults to False.
-            mode (Union[Vector, Wire, Edge, None], optional): additional sweep
-                mode parameters. Defaults to None.
             transition (Transition, optional): handling of profile orientation at C1 path
                 discontinuities. Defaults to Transition.TRANSFORMED.
+            frame (SweepFrame, optional): how the section is carried along the
+                path when none of ``normal``, ``binormal``, ``support`` and
+                ``guide`` is given. Defaults to SweepFrame.CORRECTED.
+            normal (VectorLike, optional): the direction every section faces;
+                the section is turned to face it and then carried without
+                turning. Defaults to None.
+            binormal (VectorLike, optional): a direction the section stays
+                upright against while it turns to follow the path.
+                Defaults to None.
+            support (Face | Shell, optional): a surface the path lies on, to
+                whose normal the section keeps its angle. The path must be
+                made of Edges of the support. Defaults to None.
+            guide (Edge | Wire, optional): a second curve the section turns
+                towards along the path. Defaults to None.
+            tolerance (float, optional): how closely the swept surface follows
+                the true sweep. Defaults to TOLERANCE.
+            is_frenet (bool, optional): deprecated, to be removed in v1.0.0:
+                use ``frame=SweepFrame.FRENET`` instead. Defaults to None.
+            mode (Vector | Wire | Edge, optional): deprecated, to be removed
+                in v1.0.0: give a direction as ``normal`` and a curve as
+                ``guide`` instead. Defaults to None.
 
         Raises:
             ValueError: the section has a degenerate edge, as the boundary of a
                 sphere or cone face has
+            ValueError: more than one of normal, binormal, support and guide
+                is given, or one is given with a frame it can't be combined with
+            ValueError: the path doesn't lie on support
+            TypeError: binormal is an Edge or Wire, which guide now takes
 
         Returns:
             Solid: the swept cross section
         """
+        # pylint: disable=too-many-arguments
+        if mode is not None:
+            warnings.warn(
+                "mode is deprecated and will be removed in v1.0.0; "
+                "give a direction as normal and a curve as guide instead",
+                DeprecationWarning,
+                stacklevel=2,
+            )
+            if isinstance(mode, (Edge, Wire)):
+                guide = mode
+            else:
+                normal = mode
+        if is_frenet is not None:
+            frame = _frame_for_is_frenet(
+                is_frenet, frame, normal, binormal, support, guide
+            )
+
         if isinstance(section, Face):
             outer_wire = section.outer_wire()
             inner_wires = section.inner_wires()
@@ -2065,15 +2114,12 @@ class Solid(Mixin3D[TopoDS_Solid]):
             _check_sweep_profile(wire)
             builder = BRepOffsetAPI_MakePipeShell(Wire(path).wrapped)
 
-            rotate = False
-
-            # handle sweep mode
-            if mode:
-                rotate = Solid._set_sweep_mode(builder, path, mode)
-            else:
-                builder.SetMode(is_frenet)
+            rotate = _set_sweep_mode(
+                builder, path, frame, normal, binormal, support, guide
+            )
 
             builder.SetTransitionMode(Shape._transModeDict[transition])
+            builder.SetTolerance(tolerance, tolerance, 1e-2)
 
             builder.Add(wire.wrapped, False, rotate)
 
@@ -2105,51 +2151,84 @@ class Solid(Mixin3D[TopoDS_Solid]):
         cls,
         profiles: Iterable[Wire | Face],
         path: Wire | Edge,
+        *,
         make_solid: bool = True,
-        is_frenet: bool = False,
-        binormal: Vector | Wire | Edge | None = None,
+        frame: SweepFrame = SweepFrame.CORRECTED,
+        normal: VectorLike | None = None,
+        binormal: VectorLike | None = None,
+        support: Face | Shell | None = None,
+        guide: Edge | Wire | None = None,
+        tolerance: float = TOLERANCE,
+        is_frenet: bool | None = None,
     ) -> Solid:
         """Multi section sweep
 
         Sweep through a sequence of profiles following a path.
 
-        The is_frenet parameter controls how the profile orientation changes as it
-        follows along the sweep path. If is_frenet is False, the orientation of the
-        profile is kept consistent from point to point. The resulting shape has the
-        minimum possible twisting. Unintuitively, when a profile is swept along a
-        helix, this results in the orientation of the profile slowly creeping
-        (rotating) as it follows the helix. Setting is_frenet to True prevents this.
+        How the section is carried along the path is chosen by ``frame`` or by
+        one of ``normal``, ``binormal``, ``support`` and ``guide``; only one
+        of the four may be given.
 
-        If is_frenet is True the orientation of the profile is based on the local
-        curvature and tangency vectors of the path. This keeps the orientation of the
-        profile consistent when sweeping along a helix (because the curvature vector of
-        a straight helix always points to its axis). However, when path is not a helix,
-        the resulting shape can have strange looking twists sometimes. For more
-        information, see Frenet Serret formulas
+        With SweepFrame.CORRECTED, the default, the orientation of the
+        section is kept consistent from point to point, which gives the least
+        twist. Unintuitively, when a section is swept along a helix this lets
+        its orientation creep slowly as it follows the helix.
+
+        With SweepFrame.FRENET the orientation of the section is taken from
+        the local curvature and tangent of the path. This holds the section
+        steady along a helix, as the curvature vector of a helix always points
+        at its axis, but along other paths it can twist the shape strangely.
+        See the Frenet Serret formulas
         http://en.wikipedia.org/wiki/Frenet%E2%80%93Serret_formulas.
+
+        With SweepFrame.FIXED the section is carried without turning, so every
+        section is parallel to the first. ``normal`` does the same after
+        turning the section to face the given direction.
+
+        ``binormal`` is a direction the section stays upright against while
+        it turns to follow the path, as a rail does round a bend on level
+        ground. ``support`` holds the section at a constant angle to a surface
+        the path lies on, and ``guide`` turns the section towards a second
+        curve.
 
         Args:
             profiles (Iterable[Union[Wire, Face]]): list of profiles
             path (Union[Wire, Edge]): The wire to sweep the face resulting from the wires over
             make_solid (bool, optional): Solid or Shell. Defaults to True.
-            is_frenet (bool, optional): Select frenet mode. Defaults to False.
-            binormal (Union[Vector, Wire, Edge, None], optional): additional sweep mode parameters.
+            frame (SweepFrame, optional): how the section is carried along the
+                path when none of ``normal``, ``binormal``, ``support`` and
+                ``guide`` is given. Defaults to SweepFrame.CORRECTED.
+            normal (VectorLike, optional): the direction every section faces;
+                the section is turned to face it and then carried without
+                turning. Defaults to None.
+            binormal (VectorLike, optional): a direction the section stays
+                upright against while it turns to follow the path.
                 Defaults to None.
+            support (Face | Shell, optional): a surface the path lies on, to
+                whose normal the section keeps its angle. The path must be
+                made of Edges of the support. Defaults to None.
+            guide (Edge | Wire, optional): a second curve the section turns
+                towards along the path. Defaults to None.
+            tolerance (float, optional): how closely the swept surface follows
+                the true sweep. Defaults to TOLERANCE.
+            is_frenet (bool, optional): deprecated, to be removed in v1.0.0:
+                use ``frame=SweepFrame.FRENET`` instead. Defaults to None.
 
         Returns:
             Solid: swept object
         """
+        if is_frenet is not None:
+            frame = _frame_for_is_frenet(
+                is_frenet, frame, normal, binormal, support, guide
+            )
+
         path_as_wire = Wire(path).wrapped
 
         builder = BRepOffsetAPI_MakePipeShell(path_as_wire)
+        builder.SetTolerance(tolerance, tolerance, 1e-2)
 
         translate = False
-        rotate = False
-
-        if binormal:
-            rotate = cls._set_sweep_mode(builder, path, binormal)
-        else:
-            builder.SetMode(is_frenet)
+        rotate = _set_sweep_mode(builder, path, frame, normal, binormal, support, guide)
 
         for profile in profiles:
             profile_wire = (

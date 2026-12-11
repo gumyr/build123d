@@ -935,6 +935,7 @@ class Mixin1D(Shape[TOPODS]):
         geom = self.geom_adaptor()
         if isinstance(geom, BRepAdaptor_CompCurve):
             # Wire: delegate to the first edge (CompCurve reports OtherCurve)
+            # pylint: disable=[no-member]
             return self.edges().first.radius
         if geom.GetType() != GeomAbs_Circle:
             raise ValueError("Shape could not be reduced to a circle")
@@ -1137,7 +1138,7 @@ class Mixin1D(Shape[TOPODS]):
                 points.extend(
                     [line.position_at(i / (num_points - 1)) for i in range(num_points)]
                 )
-            points = list(set(points))  # unique points
+            points = list(dict.fromkeys(points))  # unique points, preserving deterministic order
             extreme_areas = {}
             for subset in combinations(points, 3):
                 vector1 = subset[1] - subset[0]

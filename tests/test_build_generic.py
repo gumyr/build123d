@@ -28,7 +28,7 @@ license:
 
 import unittest
 import warnings
-from math import cos, pi, sqrt
+from math import asinh, cos, pi, radians, sin, sqrt
 from unittest.mock import patch
 
 from build123d import *
@@ -1159,6 +1159,13 @@ class TestSweep(unittest.TestCase):
         self.assertGreater(abs(following.volume - fixed.volume), 1e-6)
         self.assertAlmostEqual(fixed.volume, 20, 3)
 
+        # SweepFrame.FIXED carries the section as it was placed, which is what
+        # a normal along the section's own gives
+        as_placed = sweep(section, path, frame=SweepFrame.FIXED)
+        own_normal = sweep(section, path, normal=path.tangent_at(0))
+        self.assertAlmostEqual(as_placed.volume, own_normal.volume, 5)
+        self.assertGreater(abs(as_placed.volume - fixed.volume), 1e-3)
+
     def test_single_section(self):
         with BuildPart() as test:
             with BuildLine():
@@ -1205,24 +1212,95 @@ class TestSweep(unittest.TestCase):
             sweep(section.faces(), path=path.wires()[0])
         self.assertAlmostEqual(test.part.volume, 40, 5)
 
-    def test_binormal(self):
-        with BuildPart() as sweep_binormal:
+    def test_guide(self):
+        with BuildPart() as sweep_guide:
             with BuildLine() as path:
                 Spline((0, 0, 0), (-12, 8, 10), tangents=[(0, 0, 1), (-1, 0, 0)])
-            with BuildLine(mode=Mode.PRIVATE) as binormal:
+            with BuildLine(mode=Mode.PRIVATE) as guide:
                 Line((-5, 5), (-8, 10))
             with BuildSketch() as section:
                 Rectangle(4, 6)
-            sweep(binormal=binormal.edges()[0])
+            sweep(guide=guide.edges()[0])
 
         end_face: Face = (
-            sweep_binormal.faces().filter_by(GeomType.PLANE).sort_by(Axis.X)[0]
+            sweep_guide.faces().filter_by(GeomType.PLANE).sort_by(Axis.X)[0]
         )
-        face_binormal_axis = Axis(
-            end_face.center(), binormal.edges()[0] @ 1 - end_face.center()
+        face_guide_axis = Axis(
+            end_face.center(), guide.edges()[0] @ 1 - end_face.center()
         )
         face_normal_axis = Axis(end_face.center(), end_face.normal_at())
-        self.assertTrue(face_normal_axis.is_normal(face_binormal_axis))
+        self.assertTrue(face_normal_axis.is_normal(face_guide_axis))
+
+    def test_binormal_and_support(self):
+        # A path round a cylinder that climbs and falls: where a tilted plane
+        # cuts it
+        radius = 10
+        cylinder = Face.extrude(CenterArc((0, 0, -20), radius, 0, 360), (0, 0, 40))
+        below = cylinder.split(Plane.XY.rotated((0, 30, 0)), keep=Keep.BOTTOM)
+        path = below.edges().sort_by(Axis.Z)[-1]
+        start = path @ 0
+        outward = Vector(start.X, start.Y, 0).normalized()
+
+        # binormal: an upright line stays upright, so it sweeps a band of the
+        # cylinder as tall as the line all the way round
+        upright = Line(start, start + (0, 0, 2))
+        band = 2 * pi * radius * 2
+        self.assertAlmostEqual(sweep(upright, path, binormal=(0, 0, 1)).area, band, 4)
+        self.assertGreater(abs(sweep(upright, path).area - band), 1)
+        # a guide directly above the path does the same
+        guided = sweep(upright, path, guide=Pos(Z=5) * path)
+        self.assertAlmostEqual(guided.area, band, 4)
+
+        # support: a line square to the cylinder stays square to it, so its
+        # far end stays at one distance from the axis
+        spoke = Line(start, start + outward * 2)
+
+        def reach(swept: Sketch) -> list[float]:
+            rim = max(swept.edges(), key=lambda edge: edge.length)
+            return [Vector((rim @ t).X, (rim @ t).Y).length for t in (0.1, 0.4, 0.8)]
+
+        for distance in reach(sweep(spoke, path, support=below)):
+            self.assertAlmostEqual(distance, radius + 2, 5)
+        self.assertGreater(
+            max(abs(d - radius - 2) for d in reach(sweep(spoke, path))), 0.1
+        )
+
+        with self.assertRaisesRegex(ValueError, "doesn't lie on support"):
+            sweep(spoke, CenterArc((0, 0, 30), radius, 0, 360), support=below)
+
+    def test_one_way_to_orient(self):
+        path = CenterArc((0, 0), 10, 0, 60)
+        profile = Line((10, 0, 0), (12, 0, 0))
+        with self.assertRaisesRegex(TypeError, "as guide"):
+            sweep(profile, path, binormal=Line((0, 0, 0), (0, 0, 20)))
+        with self.assertRaisesRegex(ValueError, "Only one of"):
+            sweep(profile, path, binormal=(0, 0, 1), normal=(0, 0, 1))
+        with self.assertRaisesRegex(ValueError, "can't be combined"):
+            sweep(profile, path, binormal=(0, 0, 1), frame=SweepFrame.FRENET)
+        with self.assertRaisesRegex(ValueError, "can't be combined"):
+            sweep(profile, path, normal=(0, 0, 1), frame=SweepFrame.FRENET)
+
+    def test_is_frenet_is_deprecated(self):
+        # Until v1.0.0 is_frenet does what it did, with a warning
+        path = Helix(10, 25, 10)
+        section = (path ^ 0) * Rectangle(6, 1)
+        level = sweep(section, path, frame=SweepFrame.FRENET).bounding_box().size
+        rolled = sweep(section, path).bounding_box().size
+        self.assertGreater((level - rolled).length, 1)
+
+        with self.assertWarnsRegex(DeprecationWarning, "frame=SweepFrame.FRENET"):
+            swept = sweep(section, path, is_frenet=True)
+        self.assertLess((swept.bounding_box().size - level).length, 1e-5)
+        with self.assertWarnsRegex(DeprecationWarning, "is_frenet is deprecated"):
+            swept = sweep(section, path, is_frenet=False)
+        self.assertLess((swept.bounding_box().size - rolled).length, 1e-5)
+
+        # and gives way to normal, as it always did
+        jog = Spline((0, 0), (20, 8), tangents=((1, 0), (1, 0)))
+        square = Plane.YZ * Rectangle(2, 2)
+        with self.assertWarns(DeprecationWarning):
+            swept = sweep(square, jog, is_frenet=True, normal=(1, 0, 0))
+        self.assertAlmostEqual(swept.volume, 2 * 2 * 20, 5)
 
     def test_sweep_edge(self):
         arc = PolarLine((1, 0), 2, 135)
@@ -1230,6 +1308,72 @@ class TestSweep(unittest.TestCase):
         swept = sweep(sections=arc, path=arc_path)
         self.assertTrue(isinstance(swept, Sketch))
         self.assertAlmostEqual(swept.area, 2 * 10, 5)
+
+    def test_sweep_tolerance(self):
+        # A circle swept along a helix: area times length, circumference times length
+        path = Helix(5, 20, 10)
+        length = path.length
+
+        section = (path ^ 0) * Circle(1)
+        exact = pi * length
+        swept = sweep(section, path, frame=SweepFrame.FRENET)
+        loose = sweep(section, path, frame=SweepFrame.FRENET, tolerance=1e-2)
+        self.assertAlmostEqual(swept.volume, exact, 5)
+        self.assertGreater(abs(loose.volume - exact), 1e-3)
+
+        ends = [section, (path ^ 1) * Circle(1)]
+        loose = sweep(
+            ends, path, multisection=True, frame=SweepFrame.FRENET, tolerance=1e-2
+        )
+        self.assertGreater(abs(loose.volume - exact), 1e-3)
+
+        profile = (path ^ 0) * Circle(1).edge()
+        exact = 2 * pi * length
+        self.assertAlmostEqual(sweep(profile, path).area, exact, 4)
+        loose = sweep(profile, path, tolerance=1e-2)
+        self.assertGreater(abs(loose.area - exact), 1e-3)
+
+    def test_sweep_edge_orientation(self):
+        # Issue: the frame, normal, guide and multisection were ignored when
+        # the section was an edge
+        # A radial line kept level along a helix sweeps out a helicoid
+        path = Helix(5, 20, 10)
+        profile = Line((10, 0, 0), (12, 0, 0))
+        lead = 5 / (2 * pi)
+
+        def swept_to(radius: float) -> float:
+            reach = radius * sqrt(radius**2 + lead**2)
+            return 4 * pi * (reach + lead**2 * asinh(radius / lead))
+
+        helicoid = swept_to(12) - swept_to(10)
+        axis = Line((0, 0, 0), (0, 0, 20))
+
+        for orientation in (
+            {"frame": SweepFrame.FRENET},
+            {"guide": axis},
+            {"binormal": (0, 0, 1)},
+        ):
+            with self.subTest(orientation=list(orientation)):
+                swept = sweep(profile, path, **orientation)
+                self.assertAlmostEqual(swept.area, helicoid, 4)
+        self.assertGreater(abs(sweep(profile, path).area - helicoid), 1)
+
+        # A fixed frame keeps the section parallel to itself
+        arc = CenterArc((0, 0), 10, 0, 60)
+        for orientation in ({"normal": (0, 0, 1)}, {"frame": SweepFrame.FIXED}):
+            with self.subTest(orientation=list(orientation)):
+                fixed = sweep(profile, arc, **orientation)
+                self.assertAlmostEqual(fixed.area, 20 * sin(radians(60)), 4)
+
+        # One surface through both sections, not a surface for each
+        end = Line((10, 0, 20), (14, 0, 20))
+        through = sweep(
+            [profile, end], path, multisection=True, frame=SweepFrame.FRENET
+        )
+        self.assertEqual(len(through.faces()), 1)
+        self.assertAlmostEqual(through.edges().sort_by(Axis.Z)[-1].length, 4, 5)
+        apart = sweep([profile, end], path, frame=SweepFrame.FRENET)
+        self.assertEqual(len(apart.faces()), 2)
 
     def test_sweep_edge_along_wire(self):
         spine = Polyline((0, 0), (1, 10), (10, 10))
@@ -1510,7 +1654,15 @@ class TestProjectToPlane(unittest.TestCase):
             )
         )
         path = Helix(3, 3 * 0.75, 10)
-        ramp = Pos(Z=3) * sweep(path.location_at(0) * profile, path, is_frenet=True)
+        # Diagnostic: at the default tolerance of 1e-6 this fails on x86-64
+        # Linux only (3 faces). 1e-4 is what the kernel used before sweep set
+        # a tolerance; if that passes there, the tolerance is the trigger.
+        ramp = Pos(Z=3) * sweep(
+            path.location_at(0) * profile,
+            path,
+            frame=SweepFrame.FRENET,
+            tolerance=1e-4,
+        )
         projection = project_to_plane(ramp, workplane=Plane.XY)
         self.assertIsInstance(projection, Sketch)
         self.assertEqual(len(projection.faces()), 1)

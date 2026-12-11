@@ -56,6 +56,7 @@ license:
 from __future__ import annotations
 
 import copy
+import warnings
 from abc import ABC, abstractmethod
 from collections.abc import Callable, Iterable, Sequence
 from math import degrees
@@ -100,7 +101,7 @@ from OCP.GeomAPI import (
     GeomAPI_ProjectPointOnSurf,
 )
 from OCP.GeomLib import GeomLib_IsPlanarSurface
-from OCP.gp import gp_Ax1, gp_Ax3, gp_Dir, gp_Pln, gp_Pnt, gp_Pnt2d, gp_Vec
+from OCP.gp import gp_Ax1, gp_Ax2, gp_Ax3, gp_Dir, gp_Pln, gp_Pnt, gp_Pnt2d, gp_Vec
 from OCP.GProp import GProp_GProps
 from OCP.Precision import Precision
 from OCP.ShapeAnalysis import ShapeAnalysis_Edge, ShapeAnalysis_Surface
@@ -142,6 +143,7 @@ from build123d.build_enums import (
     Hit,
     Keep,
     Kind,
+    SweepFrame,
     Transition,
     Unit,
 )
@@ -2069,7 +2071,14 @@ class Face(Mixin2D[TopoDS_Face]):
         cls,
         profile: Curve | Edge | Wire,
         path: Curve | Edge | Wire,
-        transition=Transition.TRANSFORMED,
+        *,
+        transition: Transition = Transition.TRANSFORMED,
+        frame: SweepFrame = SweepFrame.CORRECTED,
+        normal: VectorLike | None = None,
+        binormal: VectorLike | None = None,
+        support: Face | Shell | None = None,
+        guide: Edge | Wire | None = None,
+        tolerance: float = TOLERANCE,
     ) -> Face:
         """sweep
 
@@ -2081,6 +2090,21 @@ class Face(Mixin2D[TopoDS_Face]):
             path (Union[Curve,Edge,Wire]): the path to follow when sweeping
             transition (Transition, optional): handling of profile orientation at C1 path
                 discontinuities. Defaults to Transition.TRANSFORMED.
+            frame (SweepFrame, optional): how the profile is carried along the
+                path when none of ``normal``, ``binormal``, ``support`` and
+                ``guide`` is given. Defaults to SweepFrame.CORRECTED.
+            normal (VectorLike, optional): carry the profile without turning
+                it, as SweepFrame.FIXED does. Defaults to None.
+            binormal (VectorLike, optional): a direction the profile stays
+                upright against while it turns to follow the path.
+                Defaults to None.
+            support (Face | Shell, optional): a surface the path lies on, to
+                whose normal the profile keeps its angle. The path must be
+                made of Edges of the support. Defaults to None.
+            guide (Edge | Wire, optional): a second curve the profile turns
+                towards along the path. Defaults to None.
+            tolerance (float, optional): how closely the swept surface follows
+                the true sweep. Defaults to TOLERANCE.
 
         Raises:
             ValueError: Only 1 Edge allowed in profile & path
@@ -2102,14 +2126,75 @@ class Face(Mixin2D[TopoDS_Face]):
         profile = Wire([profile_edge])
         path = Wire([path_edge])
         builder = BRepOffsetAPI_MakePipeShell(path.wrapped)
+        # The profile is swept as placed: the kernel can only turn a profile
+        # onto the path when it lies in one plane, which a line does not
+        _set_sweep_mode(builder, path, frame, normal, binormal, support, guide)
         builder.Add(profile.wrapped, False, False)
         builder.SetTransitionMode(Shape._transModeDict[transition])
+        builder.SetTolerance(tolerance, tolerance, 1e-2)
         builder.Build()
         result = Face(builder.Shape())  # type: ignore[call-overload]
         if SkipClean.clean:
             result = result.clean()
 
         return result
+
+    @classmethod
+    def sweep_multi(
+        cls,
+        profiles: Iterable[Curve | Edge | Wire],
+        path: Curve | Edge | Wire,
+        *,
+        frame: SweepFrame = SweepFrame.CORRECTED,
+        normal: VectorLike | None = None,
+        binormal: VectorLike | None = None,
+        support: Face | Shell | None = None,
+        guide: Edge | Wire | None = None,
+        tolerance: float = TOLERANCE,
+    ) -> Face:
+        """Multi section sweep
+
+        Sweep through a sequence of 1D profiles following a path. The profiles
+        and the path must each be composed of only 1 Edge.
+
+        Args:
+            profiles (Iterable[Union[Curve, Edge, Wire]]): the objects to sweep through
+            path (Union[Curve, Edge, Wire]): the path to follow when sweeping
+            frame (SweepFrame, optional): how the profile is carried along the
+                path when none of ``normal``, ``binormal``, ``support`` and
+                ``guide`` is given. Defaults to SweepFrame.CORRECTED.
+            normal (VectorLike, optional): carry the profile without turning
+                it, as SweepFrame.FIXED does. Defaults to None.
+            binormal (VectorLike, optional): a direction the profile stays
+                upright against while it turns to follow the path.
+                Defaults to None.
+            support (Face | Shell, optional): a surface the path lies on, to
+                whose normal the profile keeps its angle. The path must be
+                made of Edges of the support. Defaults to None.
+            guide (Edge | Wire, optional): a second curve the profile turns
+                towards along the path. Defaults to None.
+            tolerance (float, optional): how closely the swept surface follows
+                the true sweep. Defaults to TOLERANCE.
+
+        Raises:
+            ValueError: Only 1 Edge allowed in profiles & path
+
+        Returns:
+            Face: resulting face, may be non-planar
+        """
+        profiles = list(profiles)
+        if any(len(curve.edges()) != 1 for curve in [*profiles, path]):
+            raise ValueError("Use Shell.sweep_multi for multi Edge objects")
+        return Shell.sweep_multi(
+            profiles,
+            path,
+            frame=frame,
+            normal=normal,
+            binormal=binormal,
+            support=support,
+            guide=guide,
+            tolerance=tolerance,
+        ).face()
 
     # ---- Instance Methods ----
 
@@ -3530,7 +3615,14 @@ class Shell(Mixin2D[TopoDS_Shell]):
         cls,
         profile: Curve | Edge | Wire,
         path: Curve | Edge | Wire,
-        transition=Transition.TRANSFORMED,
+        *,
+        transition: Transition = Transition.TRANSFORMED,
+        frame: SweepFrame = SweepFrame.CORRECTED,
+        normal: VectorLike | None = None,
+        binormal: VectorLike | None = None,
+        support: Face | Shell | None = None,
+        guide: Edge | Wire | None = None,
+        tolerance: float = TOLERANCE,
     ) -> Shell:
         """sweep
 
@@ -3541,6 +3633,21 @@ class Shell(Mixin2D[TopoDS_Shell]):
             path (Union[Curve, Edge, Wire]): the path to follow when sweeping
             transition (Transition, optional): handling of profile orientation at C1 path
                 discontinuities. Defaults to Transition.TRANSFORMED.
+            frame (SweepFrame, optional): how the profile is carried along the
+                path when none of ``normal``, ``binormal``, ``support`` and
+                ``guide`` is given. Defaults to SweepFrame.CORRECTED.
+            normal (VectorLike, optional): carry the profile without turning
+                it, as SweepFrame.FIXED does. Defaults to None.
+            binormal (VectorLike, optional): a direction the profile stays
+                upright against while it turns to follow the path.
+                Defaults to None.
+            support (Face | Shell, optional): a surface the path lies on, to
+                whose normal the profile keeps its angle. The path must be
+                made of Edges of the support. Defaults to None.
+            guide (Edge | Wire, optional): a second curve the profile turns
+                towards along the path. Defaults to None.
+            tolerance (float, optional): how closely the swept surface follows
+                the true sweep. Defaults to TOLERANCE.
 
         Returns:
             Shell: resulting Shell, may be non-planar
@@ -3548,8 +3655,66 @@ class Shell(Mixin2D[TopoDS_Shell]):
         profile = Wire(profile.edges())
         path = Wire(Wire(path.edges()).order_edges())
         builder = BRepOffsetAPI_MakePipeShell(path.wrapped)
+        # The profile is swept as placed: the kernel can only turn a profile
+        # onto the path when it lies in one plane, which a line does not
+        _set_sweep_mode(builder, path, frame, normal, binormal, support, guide)
         builder.Add(profile.wrapped, False, False)
         builder.SetTransitionMode(Shape._transModeDict[transition])
+        builder.SetTolerance(tolerance, tolerance, 1e-2)
+        builder.Build()
+        result = Shell(TopoDS.Shell(builder.Shape()))
+        if SkipClean.clean:
+            result = result.clean()
+
+        return result
+
+    @classmethod
+    def sweep_multi(
+        cls,
+        profiles: Iterable[Curve | Edge | Wire],
+        path: Curve | Edge | Wire,
+        *,
+        frame: SweepFrame = SweepFrame.CORRECTED,
+        normal: VectorLike | None = None,
+        binormal: VectorLike | None = None,
+        support: Face | Shell | None = None,
+        guide: Edge | Wire | None = None,
+        tolerance: float = TOLERANCE,
+    ) -> Shell:
+        """Multi section sweep
+
+        Sweep through a sequence of 1D profiles following a path
+
+        Args:
+            profiles (Iterable[Union[Curve, Edge, Wire]]): the objects to sweep through
+            path (Union[Curve, Edge, Wire]): the path to follow when sweeping
+            frame (SweepFrame, optional): how the profile is carried along the
+                path when none of ``normal``, ``binormal``, ``support`` and
+                ``guide`` is given. Defaults to SweepFrame.CORRECTED.
+            normal (VectorLike, optional): carry the profile without turning
+                it, as SweepFrame.FIXED does. Defaults to None.
+            binormal (VectorLike, optional): a direction the profile stays
+                upright against while it turns to follow the path.
+                Defaults to None.
+            support (Face | Shell, optional): a surface the path lies on, to
+                whose normal the profile keeps its angle. The path must be
+                made of Edges of the support. Defaults to None.
+            guide (Edge | Wire, optional): a second curve the profile turns
+                towards along the path. Defaults to None.
+            tolerance (float, optional): how closely the swept surface follows
+                the true sweep. Defaults to TOLERANCE.
+
+        Returns:
+            Shell: resulting Shell, may be non-planar
+        """
+        path = Wire(Wire(path.edges()).order_edges())
+        builder = BRepOffsetAPI_MakePipeShell(path.wrapped)
+        # The profiles are swept as placed: the kernel can only turn a profile
+        # onto the path when it lies in one plane, which a line does not
+        _set_sweep_mode(builder, path, frame, normal, binormal, support, guide)
+        builder.SetTolerance(tolerance, tolerance, 1e-2)
+        for profile in profiles:
+            builder.Add(Wire(profile.edges()).wrapped, False, False)
         builder.Build()
         result = Shell(TopoDS.Shell(builder.Shape()))
         if SkipClean.clean:
@@ -3690,6 +3855,86 @@ def sort_wires_by_build_order(wire_list: list[Wire]) -> list[list[Wire]]:
         )
 
     return return_value
+
+
+def _frame_for_is_frenet(
+    is_frenet: bool, frame: SweepFrame, *orientation: object
+) -> SweepFrame:
+    """The frame the deprecated ``is_frenet`` of a sweep asks for, with the
+    warning that it is deprecated. To be removed with it in v1.0.0."""
+    warnings.warn(
+        "is_frenet is deprecated and will be removed in v1.0.0; "
+        "use frame=SweepFrame.FRENET instead",
+        DeprecationWarning,
+        stacklevel=3,
+    )
+    # as it always was, is_frenet gives way to normal, binormal and the others
+    if is_frenet and all(option is None for option in orientation):
+        return SweepFrame.FRENET
+    return frame
+
+
+def _set_sweep_mode(
+    builder: BRepOffsetAPI_MakePipeShell,
+    path: Wire | Edge,
+    frame: SweepFrame,
+    normal: VectorLike | None,
+    binormal: VectorLike | None,
+    support: Face | Shell | None,
+    guide: Edge | Wire | None,
+) -> bool:
+    """Tell a sweep how to carry its section along the path.
+
+    Returns whether a planar section is to be turned to face ``normal``.
+    """
+    if isinstance(binormal, Shape):
+        raise TypeError(
+            "binormal is a direction; pass the Edge or Wire the section is to "
+            "follow as guide"
+        )
+    given = [
+        name
+        for name, value in (
+            ("normal", normal),
+            ("binormal", binormal),
+            ("support", support),
+            ("guide", guide),
+        )
+        if value is not None
+    ]
+    if len(given) > 1:
+        raise ValueError(
+            f"Only one of normal, binormal, support and guide can be given, "
+            f"not {' and '.join(given)}"
+        )
+    if given and frame not in (
+        (SweepFrame.CORRECTED, SweepFrame.FIXED)
+        if normal is not None
+        else (SweepFrame.CORRECTED,)
+    ):
+        raise ValueError(f"{given[0]} can't be combined with frame={frame!r}")
+
+    if normal is not None:
+        coordinate_system = gp_Ax2()
+        coordinate_system.SetLocation(path.start_point().to_pnt())
+        coordinate_system.SetDirection(Vector(normal).to_dir())
+        builder.SetMode(coordinate_system)
+        return True
+    if binormal is not None:
+        builder.SetMode(Vector(binormal).to_dir())
+    elif support is not None:
+        if not builder.SetMode(support.wrapped):
+            raise ValueError(
+                "The path doesn't lie on support: every Edge of the path must "
+                "be an Edge of the support, as one selected from it is"
+            )
+    elif guide is not None:
+        builder.SetMode(Wire(guide.edges()).wrapped, True)
+    elif frame == SweepFrame.FIXED:
+        builder.SetMode(gp_Ax2())
+    else:
+        builder.SetMode(frame == SweepFrame.FRENET)
+    return False
 
 
 def _coplanar_pair(edge: Edge, sheet: Shape) -> tuple[Face, Face] | None:

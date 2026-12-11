@@ -707,8 +707,6 @@ class ExportDXF(Export2D):
         """
         # Reset the main CAD viewport of the model space to the
         # extents of its entities.
-        # https://github.com/gumyr/build123d/issues/382 tracks
-        # exposing viewport control to the user.
         zoom.extents(self._modelspace)
 
         if not isinstance(file_name, BytesIO):

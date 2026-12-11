@@ -102,11 +102,11 @@ release as a dependency:
     poetry add build123d
 
 For the development version, name the branch, since build123d's default
-branch is ``dev``:
+branch is ``main``:
 
 .. code-block:: bash
 
-    poetry add git+https://github.com/gumyr/build123d.git@dev
+    poetry add git+https://github.com/build123d/build123d.git@main
 
 The latest development version
 ==============================
@@ -115,7 +115,7 @@ To get changes that have not yet been released, install from GitHub:
 
 .. code-block:: bash
 
-    python -m pip install git+https://github.com/gumyr/build123d
+    python -m pip install git+https://github.com/build123d/build123d
 
 For working on build123d itself
 ===============================
@@ -126,7 +126,7 @@ with the tools the project's tests and checks use:
 
 .. code-block:: bash
 
-    git clone https://github.com/gumyr/build123d.git
+    git clone https://github.com/build123d/build123d.git
     cd build123d
     python -m pip install -e ".[development]"
 

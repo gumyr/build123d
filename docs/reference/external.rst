@@ -61,7 +61,7 @@ A web-based CAD viewer for OCP models (CadQuery/build123d) that runs in any mode
 static site deployment. Features include interactive inspection of faces, edges, and vertices, 
 measurement tools, per-model clipping planes, transparency control, and hot reloading via ``yacv-server``. 
 It also has a build123d playground for editing and sharing models directly in the browser 
-(`demo <https://yeicor-3d.github.io/yet-another-cad-viewer/#pg_code=https://raw.githubusercontent.com/gumyr/build123d/refs/heads/dev/examples/toy_truck.py&pg_version=dev>`_).
+(`demo <https://yeicor-3d.github.io/yet-another-cad-viewer/#pg_code=https://raw.githubusercontent.com/build123d/build123d/refs/heads/main/examples/toy_truck.py&pg_version=main>`_).
 
 See: `Yet Another CAD Viewer <https://github.com/yeicor-3d/yet-another-cad-viewer>`_
 
@@ -232,7 +232,7 @@ dl4to4ocp
 
 Library that helps perform `topology optimization <https://en.wikipedia.org/wiki/Topology_optimization>`_ on
 your `OCP <https://github.com/CadQuery/OCP>`_-based CAD
-models (`CadQuery <https://github.com/CadQuery/cadquery>`_/`Build123d <https://github.com/gumyr/build123d>`_/...) using
+models (`CadQuery <https://github.com/CadQuery/cadquery>`_/`Build123d <https://github.com/build123d/build123d>`_/...) using
 the `dl4to <https://github.com/dl4to/dl4to>`_ library.
 
 See: `dl4to4ocp <https://github.com/yeicor-3d/dl4to4ocp/>`_
