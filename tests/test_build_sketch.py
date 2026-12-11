@@ -317,6 +317,21 @@ class TestBuildSketchObjects(unittest.TestCase):
             5,
         )
 
+    def test_circle_positional_args(self):
+        with BuildSketch() as test:
+            c = Circle(5, 180, Align.MIN, Mode.PRIVATE)
+        self.assertEqual(c.radius, 5)
+        self.assertEqual(c.arc_size, 180)
+        self.assertEqual(c.align, (Align.MIN, Align.MIN))
+        self.assertEqual(c.mode, Mode.PRIVATE)
+        self.assertEqual(c.rotation, 0)
+        self.assertAlmostEqual(c.area, (pi * 5**2) / 2, 5)
+        self.assertEqual(len(test.sketch.faces()), 0)
+
+        rotated = Circle(5, 180, Align.MIN, Mode.PRIVATE, 90)
+        self.assertEqual(rotated.rotation, 90)
+        self.assertAlmostEqual(rotated.area, (pi * 5**2) / 2, 5)
+
     def test_ellipse(self):
         with BuildSketch() as test:
             e = Ellipse(20, 10)

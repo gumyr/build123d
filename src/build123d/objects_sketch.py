@@ -108,10 +108,10 @@ class Circle(BaseSketchObject):
     Args:
         radius (float): circle radius
         arc_size (float, optional): angular size of sector. Defaults to 360.
-        rotation (float, optional): angle to rotate object. Defaults to 0
         align (Align | tuple[Align, Align], optional): align MIN, CENTER, or MAX of object.
             Defaults to (Align.CENTER, Align.CENTER)
         mode (Mode, optional): combination mode. Defaults to Mode.ADD
+        rotation (float, optional): angle to rotate object. Defaults to 0
     """
 
     _applies_to = [BuildSketch._tag, BuildSheet._tag]
@@ -120,9 +120,9 @@ class Circle(BaseSketchObject):
         self,
         radius: float,
         arc_size: float = 360.0,
-        rotation: float = 0,
         align: Align | tuple[Align, Align] | None = (Align.CENTER, Align.CENTER),
         mode: Mode = Mode.ADD,
+        rotation: float = 0,
     ):
 
         self.radius = radius
