@@ -71,7 +71,7 @@ asked for, any of its forms may be given.
    - ``int``, a hexadecimal RGB value, as ``0xFF0000``;
    - ``tuple[int, int]``, a hexadecimal value and an alpha from 0 to 255,
      as ``(0xFF0000, 0x80)``;
-   - an OCP ``Quantity_ColorRGBA``.
+   - an OCCT ``Quantity_ColorRGBA``.
 
    A shape's ``color`` can be set to any of these, and reads back as a
    :class:`Color`.

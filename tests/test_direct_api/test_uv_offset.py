@@ -45,7 +45,7 @@ from build123d.operations_generic import fillet, offset
 from build123d.topology import Edge, Face, Solid, UVFrame, Vertex, Wire, uv_offset
 from build123d.topology.uv_offset import _boundary, _prove
 
-from OCP.BRep import BRep_Tool
+from nanocct.BRep import BRep_Tool
 
 
 def flat_area(planar: Face, amount: float, kind: Kind = Kind.ARC) -> float:

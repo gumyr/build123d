@@ -33,7 +33,7 @@ license:
 
 from pathlib import Path
 
-from OCP.BRepAdaptor import BRepAdaptor_Curve
+from nanocct.BRepAdaptor import BRepAdaptor_Curve
 
 from build123d.topology import Shape
 

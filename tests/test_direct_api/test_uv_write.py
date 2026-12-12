@@ -43,8 +43,8 @@ from build123d.topology.uv_write import (
     _sphere_map,
 )
 
-from OCP.BRep import BRep_Tool
-from OCP.Geom2d import Geom2d_BSplineCurve, Geom2d_Ellipse, Geom2d_Line
+from nanocct.Geom2d import Geom2d_BSplineCurve, Geom2d_Ellipse, Geom2d_Line
+from nanocct.BRep import BRep_Tool
 
 
 def numeric_length(shape, samples: int = 2000) -> float:
@@ -97,10 +97,7 @@ class TestCylinderFrame(unittest.TestCase):
         # the written edge's pcurve on the surface is the image
         def pcurve(edge):
             written = self.frame.write_edge(edge)
-            first, last = BRep_Tool.Range_s(written.wrapped)
-            return BRep_Tool.CurveOnSurface_s(
-                written.wrapped, self.surface.wrapped, first, last
-            )
+            return BRep_Tool.CurveOnSurface_s(written.wrapped, self.surface.wrapped)[0]
 
         self.assertIsInstance(pcurve(line), Geom2d_Line)
         self.assertIsInstance(pcurve(circle), Geom2d_Ellipse)

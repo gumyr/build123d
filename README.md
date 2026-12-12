@@ -1,14 +1,14 @@
 <h1 align="center">
-    <img alt="build123d logo" src="https://github.com/build123d/build123d/raw/dev/docs/assets/build123d_logo/logo-banner.svg">
+    <img alt="build123d logo" src="https://github.com/build123d/build123d/raw/main/docs/assets/build123d_logo/logo-banner.svg">
 </h1>
 
 [![Documentation Status](https://readthedocs.org/projects/build123d/badge/?version=latest)](https://build123d.readthedocs.io/en/latest/?badge=latest)
 [![tests](https://github.com/build123d/build123d/actions/workflows/test.yml/badge.svg)](https://github.com/build123d/build123d/actions/workflows/test.yml)
 [![pylint](https://github.com/build123d/build123d/actions/workflows/lint.yml/badge.svg)](https://github.com/build123d/build123d/actions/workflows/lint.yml)
 [![mypy](https://github.com/build123d/build123d/actions/workflows/type.yml/badge.svg)](https://github.com/build123d/build123d/actions/workflows/type.yml)
-[![codecov](https://codecov.io/gh/build123d/build123d/branch/dev/graph/badge.svg)](https://codecov.io/gh/build123d/build123d)
+[![coverage](https://github.com/build123d/build123d/actions/workflows/coverage.yml/badge.svg)](https://github.com/build123d/build123d/actions/workflows/coverage.yml)
 
-![Python Versions](https://img.shields.io/badge/python-3.11%20|%203.12%20|%203.13%20|%203.14-blue)
+![Python Versions](https://img.shields.io/badge/python-3.12%20|%203.13%20|%203.14%20|%203.15-blue)
 [![Code style: black](https://img.shields.io/badge/code%20style-black-000000.svg)](https://github.com/psf/black)
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](https://opensource.org/licenses/Apache-2.0)
 
@@ -28,9 +28,9 @@
 build123d is a Python-based, parametric [boundary representation (BREP)][BREP] modelling framework for 2D and 3D CAD. Built on the [Open Cascade] geometric kernel, it provides a clean, fully Pythonic interface for creating precise models suitable for 3D printing, CNC machining, laser cutting, and other manufacturing processes.
 
 <div align="left">
-    <img style="height:200px" alt="bracket" src="https://github.com/build123d/build123d/raw/dev/docs/examples/assets/toy_truck.png">
-    <img style="height:200px" alt="key cap" src="https://github.com/build123d/build123d/raw/dev/docs/examples/assets/key_cap.png">
-    <img style="height:200px" alt="hangar" src="https://github.com/build123d/build123d/raw/dev/docs/assets/ttt/ttt-23-02-02-sm_hanger_object.png">
+    <img style="height:200px" alt="bracket" src="https://github.com/build123d/build123d/raw/main/docs/examples/assets/toy_truck.png">
+    <img style="height:200px" alt="key cap" src="https://github.com/build123d/build123d/raw/main/docs/examples/assets/key_cap.png">
+    <img style="height:200px" alt="hangar" src="https://github.com/build123d/build123d/raw/main/docs/assets/ttt/ttt-23-02-02-sm_hanger_object.png">
 </div>
 
 ## Features
@@ -68,7 +68,7 @@ line += PolarLine(line @ 1, 6, direction=line % 1)
 ```
 
 <div align="left">
-    <img style="max-height:150px" alt="create 1d" src="https://github.com/build123d/build123d/raw/dev/docs/assets/readme/create_1d.png">
+    <img style="max-height:150px" alt="create 1d" src="https://github.com/build123d/build123d/raw/main/docs/assets/readme/create_1d.png">
 </div>
 
 ### Upgrading to 2D and 3D
@@ -87,7 +87,7 @@ part = extrude(sketch, amount= 2)
 ```
 
 <div align="left">
-    <img style="max-height:150px" alt="upgrade 2D" src="https://github.com/build123d/build123d/raw/dev/docs/assets/readme/upgrade_2d.png">
+    <img style="max-height:150px" alt="upgrade 2D" src="https://github.com/build123d/build123d/raw/main/docs/assets/readme/upgrade_2d.png">
 </div>
 
 ### Adding to and modifying part
@@ -117,7 +117,7 @@ part = chamfer(bore.edges(), .2)
 ```
 
 <div align="left">
-    <img style="max-height:150px" alt="modify part" src="https://github.com/build123d/build123d/raw/dev/docs/assets/readme/add_part.png">
+    <img style="max-height:150px" alt="modify part" src="https://github.com/build123d/build123d/raw/main/docs/assets/readme/add_part.png">
 </div>
 
 ### Builder Mode
@@ -188,7 +188,7 @@ for i, location in enumerate(GridLocations(5, 0, 4, 1)):
 ```
 
 <div align="left">
-    <img style="max-height:150px" alt="extend" src="https://github.com/build123d/build123d/raw/dev/docs/assets/readme/extend.png">
+    <img style="max-height:150px" alt="extend" src="https://github.com/build123d/build123d/raw/main/docs/assets/readme/extend.png">
 </div>
 
 ### Data interchange

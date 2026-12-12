@@ -663,7 +663,7 @@ class TestShapeList(unittest.TestCase):
 
 
 class TestShapeListEmptyAxis(unittest.TestCase):
-    """Axis.__init__ always builds a gp_Ax1, so an axis with no OCP object can
+    """Axis.__init__ always builds a gp_Ax1, so an axis with no OCCT object can
     only be produced by clearing the private attribute."""
 
     @staticmethod

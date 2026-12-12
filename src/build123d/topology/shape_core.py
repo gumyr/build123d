@@ -70,17 +70,17 @@ from typing import cast as tcast
 from typing import overload
 
 import numpy as np
-import OCP.GeomAbs as ga
-import OCP.TopAbs as ta
+import nanocct.GeomAbs as ga
+import nanocct.TopAbs as ta
 from anytree import NodeMixin, RenderTree
 from IPython.lib.pretty import RepresentationPrinter, pretty
-from OCP.Bnd import Bnd_OBB
-from OCP.BOPAlgo import BOPAlgo_GlueEnum
-from OCP.BRep import BRep_TEdge, BRep_Tool
-from OCP.BRepAdaptor import BRepAdaptor_Curve, BRepAdaptor_Surface
-from OCP.GCPnts import GCPnts_AbscissaPoint
-from OCP.GeomAdaptor import GeomAdaptor_Curve
-from OCP.BRepAlgoAPI import (
+from nanocct.Bnd import Bnd_OBB
+from nanocct.BOPAlgo import BOPAlgo_GlueEnum
+from nanocct.BRep import BRep_TEdge
+from nanocct.BRepAdaptor import BRepAdaptor_Curve, BRepAdaptor_Surface
+from nanocct.GCPnts import GCPnts_AbscissaPoint
+from nanocct.GeomAdaptor import GeomAdaptor_Curve
+from nanocct.BRepAlgoAPI import (
     BRepAlgoAPI_BooleanOperation,
     BRepAlgoAPI_Common,
     BRepAlgoAPI_Cut,
@@ -88,7 +88,7 @@ from OCP.BRepAlgoAPI import (
     BRepAlgoAPI_Section,
     BRepAlgoAPI_Splitter,
 )
-from OCP.BRepBuilderAPI import (
+from nanocct.BRepBuilderAPI import (
     BRepBuilderAPI_Copy,
     BRepBuilderAPI_GTransform,
     BRepBuilderAPI_MakeFace,
@@ -99,28 +99,38 @@ from OCP.BRepBuilderAPI import (
     BRepBuilderAPI_Transform,
     BRepBuilderAPI_Transformed,
 )
-from OCP.BRepCheck import BRepCheck_Analyzer
-from OCP.BRepExtrema import BRepExtrema_DistShapeShape
-from OCP.BRepGProp import BRepGProp, BRepGProp_Face
-from OCP.BRepIntCurveSurface import BRepIntCurveSurface_Inter
-from OCP.BRepMesh import BRepMesh_IncrementalMesh
-from OCP.BRepPrimAPI import BRepPrimAPI_MakeHalfSpace
-from OCP.BRepTools import BRepTools
-from OCP.gce import gce_MakeLin
-from OCP.GeomAPI import GeomAPI_ProjectPointOnSurf
-from OCP.GeomLib import GeomLib_IsPlanarSurface
-from OCP.gp import gp_Ax1, gp_Ax2, gp_Dir, gp_Pnt, gp_Trsf, gp_TrsfForm, gp_Vec, gp_XYZ
-from OCP.GProp import GProp_GProps
-from OCP.ShapeAnalysis import ShapeAnalysis_Curve, ShapeAnalysis_Shell
-from OCP.ShapeCustom import ShapeCustom, ShapeCustom_RestrictionParameters
-from OCP.ShapeFix import ShapeFix_Shape
-from OCP.ShapeUpgrade import ShapeUpgrade_UnifySameDomain
-from OCP.Standard import Standard_Failure
-from OCP.TopAbs import TopAbs_Orientation, TopAbs_ShapeEnum
-from OCP.TopExp import TopExp, TopExp_Explorer
-from OCP.TopLoc import TopLoc_Location
-from OCP.TopoDS import (
-    TopoDS,
+from nanocct.BRepCheck import BRepCheck_Analyzer
+from nanocct.BRepExtrema import BRepExtrema_DistShapeShape
+from nanocct.BRepGProp import BRepGProp, BRepGProp_Face
+from nanocct.BRepIntCurveSurface import BRepIntCurveSurface_Inter
+from nanocct.BRepMesh import BRepMesh_IncrementalMesh
+from nanocct.BRepPrimAPI import BRepPrimAPI_MakeHalfSpace
+from nanocct.BRepTools import BRepTools
+from nanocct.gce import gce_MakeLin
+from nanocct.GeomAPI import GeomAPI_ProjectPointOnSurf
+from nanocct.GeomLib import GeomLib_IsPlanarSurface
+from nanocct.gp import (
+    gp_Ax1,
+    gp_Ax2,
+    gp_Dir,
+    gp_Pnt,
+    gp_Trsf,
+    gp_TrsfForm,
+    gp_Vec,
+    gp_XYZ,
+)
+from nanocct.GProp import GProp_GProps
+from nanocct.ShapeAnalysis import ShapeAnalysis_Curve, ShapeAnalysis_Shell
+from nanocct.ShapeCustom import ShapeCustom, ShapeCustom_RestrictionParameters
+from nanocct.ShapeFix import ShapeFix_Shape
+
+# OCCT #1541 workaround; back to nanocct.ShapeUpgrade once OCCT is fixed
+from nanocct.AddOns.ShapeClean import ShapeUpgrade_UnifySameDomain
+from nanocct.Standard import Standard_Failure
+from nanocct.TopAbs import TopAbs_Orientation, TopAbs_ShapeEnum
+from nanocct.TopExp import TopExp, TopExp_Explorer
+from nanocct.TopLoc import TopLoc_Location
+from nanocct.TopoDS import (
     TopoDS_Builder,
     TopoDS_Compound,
     TopoDS_Edge,
@@ -132,11 +142,13 @@ from OCP.TopoDS import (
     TopoDS_Vertex,
     TopoDS_Wire,
 )
-from OCP.collections import (
-    IndexedDataMap_TopoDS_Shape_List_TopoDS_Shape_TopTools_ShapeMapHasher,
+from nanocct import TopoDS
+from nanocct.NCollection import (
+    NCollection_IndexedDataMap,
+    NCollection_List,
 )
-from OCP.collections import List_TopoDS_Shape
-from OCP.TopTools import TopTools_ShapeMapHasher
+from nanocct.TopTools import TopTools_ShapeMapHasher
+from nanocct.BRep import BRep_Tool
 from typing_extensions import Self, TypeVar, deprecated
 
 from bd_materials import FinishedMaterial, resolve as resolve_material
@@ -171,7 +183,6 @@ from build123d.geometry import (
 from build123d.pack_utils import _pack2d
 
 from .history import ShapeHistory
-from .kernel import list_shapes
 
 if TYPE_CHECKING:  # pragma: no cover
     from build123d.build_part import BuildPart  # pylint: disable=R0801
@@ -204,7 +215,7 @@ class Shape(NodeMixin, Generic[TOPODS]):
         parent (Compound, optional): assembly parent. Defaults to None.
 
     Attributes:
-        wrapped (TopoDS_Shape): the OCP object
+        wrapped (TopoDS_Shape): the OCCT object
         label (str): user assigned label
         color (Color): object color
         joints (dict[str:Joint]): dictionary of joints bound to this object (Solid only)
@@ -386,7 +397,7 @@ class Shape(NodeMixin, Generic[TOPODS]):
 
     @property
     def wrapped(self):
-        """OCP TopoDS object"""
+        """OCCT TopoDS object"""
         return self._wrapped
 
     @wrapped.setter
@@ -621,9 +632,9 @@ class Shape(NodeMixin, Generic[TOPODS]):
             shape = shape_stack.pop(0)
 
             # Create an empty indexed data map to store the edges and their corresponding faces.
-            shape_map = (
-                IndexedDataMap_TopoDS_Shape_List_TopoDS_Shape_TopTools_ShapeMapHasher()
-            )
+            shape_map = NCollection_IndexedDataMap[
+                TopoDS_Shape, NCollection_List[TopoDS_Shape], TopTools_ShapeMapHasher
+            ]()
 
             # Fill the map with edges and their associated faces in the given shape. Each edge in
             # the map is associated with a list of faces that share that edge.
@@ -637,9 +648,9 @@ class Shape(NodeMixin, Generic[TOPODS]):
 
             # Iterate over the edges in the map and checks if each edge is non-degenerate and has
             # exactly two faces associated with it.
-            for i in range(shape_map.Extent()):
+            for key, faces in shape_map.items():
                 # Access each edge in the map sequentially
-                edge = TopoDS.Edge(shape_map.FindKey(i + 1))
+                edge = TopoDS.Edge(key)
 
                 # A degenerate edge, such as the pole of a sphere or the apex of a
                 # cone, has no length and belongs to one face only, so it is skipped.
@@ -649,7 +660,7 @@ class Shape(NodeMixin, Generic[TOPODS]):
                 # Check if the current edge has exactly two faces associated with it. If not,
                 # it means the edge is not shared by exactly two faces, indicating that the
                 # shape is not manifold.
-                if shape_map.FindFromIndex(i + 1).Extent() != 2:
+                if faces.Extent() != 2:
                     return False
 
             # In a closed shell each edge is used once in each direction; faces
@@ -1646,17 +1657,15 @@ class Shape(NodeMixin, Generic[TOPODS]):
         upgrader = ShapeUpgrade_UnifySameDomain(self.wrapped, True, True, True)
         upgrader.AllowInternalEdges(False)
         # upgrader.SetAngularTolerance(1e-5)
-        # OCP binds each OCCT failure straight to Exception, so
-        # Standard_ConstructionError is not a Standard_Failure and there is no
-        # base class to name here. Cleaning is best effort anyway: on failure
-        # the uncleaned shape is still usable.
+        # Cleaning is best effort: when the kernel fails, the uncleaned shape
+        # is still usable.
         try:
             upgrader.Build()
             record = self._history_here()
             self.wrapped = tcast(TOPODS, downcast(upgrader.Shape()))
             unified = ShapeHistory.from_unify(upgrader)
             self._made_by(unified if record is None else record.merge(unified))
-        except Exception:  # pylint: disable=broad-exception-caught
+        except Standard_Failure:
             warnings.warn(f"Unable to clean {self}", stacklevel=2)
         return self
 
@@ -2611,7 +2620,7 @@ class Shape(NodeMixin, Generic[TOPODS]):
                 "Several tools leave the pieces with no top or bottom; use keep=Keep.ALL"
             )
 
-        shape_list = List_TopoDS_Shape()
+        shape_list = NCollection_List[TopoDS_Shape]()
         shape_list.Append(self.wrapped)
 
         # Define the splitting tool(s). A lone plane becomes an unbounded face,
@@ -2633,7 +2642,7 @@ class Shape(NodeMixin, Generic[TOPODS]):
 
         tool = tools[0]
         trim_tool = planar_face(tool) if isinstance(tool, Plane) else tool.wrapped
-        tool_list = List_TopoDS_Shape()
+        tool_list = NCollection_List[TopoDS_Shape]()
         for a_tool in tools:
             tool_list.Append(
                 planar_face(a_tool) if isinstance(a_tool, Plane) else a_tool.wrapped
@@ -2787,23 +2796,11 @@ class Shape(NodeMixin, Generic[TOPODS]):
                     poly.Node(i).Transformed(trsf) for i in range(1, poly.NbNodes() + 1)
                 )
             ]
-            # add triangles
-            triangles += [
-                (
-                    (
-                        t.Value(1) + offset - 1,
-                        t.Value(3) + offset - 1,
-                        t.Value(2) + offset - 1,
-                    )
-                    if reverse
-                    else (
-                        t.Value(1) + offset - 1,
-                        t.Value(2) + offset - 1,
-                        t.Value(3) + offset - 1,
-                    )
-                )
-                for t in poly.Triangles()
-            ]
+            # add triangles, wound the other way on a reversed face
+            corners = np.array(poly.InternalTriangles()) + (offset - 1)
+            if reverse:
+                corners = corners[:, [0, 2, 1]]
+            triangles.extend((a, b, c) for a, b, c in corners.tolist())
 
             offset += poly.NbNodes()
 
@@ -2891,34 +2888,29 @@ class Shape(NodeMixin, Generic[TOPODS]):
             )
             trans = np.array([tr.X(), tr.Y(), tr.Z()])
 
-            # Vertices — bulk extract via MapNodeArray + numpy transform
-            node_arr = poly.MapNodeArray()
-            coords = np.empty((nb_nodes, 3))
-            for i in range(1, nb_nodes + 1):
-                p = node_arr.Value(i)
-                coords[i - 1] = (p.X(), p.Y(), p.Z())
+            # Vertices — the node array as numpy + numpy transform
+            coords = np.array(poly.InternalNodes(), dtype=np.float64)
             transformed = coords @ rot.T + trans
             all_vertices.extend(Vector(row[0], row[1], row[2]) for row in transformed)
 
-            # Normals — bulk extract + numpy rotate (no translation)
+            # Normals — the normal array as numpy + numpy rotate (no translation).
+            # They are stored in single precision, so each is made unit length
+            # here, summing the squares in the order the kernel does.
             if not poly.HasNormals():
                 poly.ComputeNormals()
-            norm_coords = np.empty((nb_nodes, 3))
-            for i in range(1, nb_nodes + 1):
-                d = poly.Normal(i)
-                norm_coords[i - 1] = (d.X(), d.Y(), d.Z())
+            raw = np.array(poly.InternalNormals(), dtype=np.float64).reshape(-1, 3)
+            lengths = np.sqrt(
+                raw[:, 0] * raw[:, 0] + raw[:, 1] * raw[:, 1] + raw[:, 2] * raw[:, 2]
+            )
+            norm_coords = raw / lengths[:, None]
             rotated_normals = norm_coords @ rot.T * reverse_factor
             all_normals.extend(
                 Vector(row[0], row[1], row[2]) for row in rotated_normals
             )
 
-            # UV coordinates — bulk extract via MapUVNodeArray + numpy normalize
+            # UV coordinates — the UV node array as numpy + numpy normalize
             if poly.HasUVNodes():
-                uv_arr = poly.MapUVNodeArray()
-                uv_raw = np.empty((nb_nodes, 2))
-                for i in range(1, nb_nodes + 1):
-                    uv_pnt = uv_arr.Value(i)
-                    uv_raw[i - 1] = (uv_pnt.X(), uv_pnt.Y())
+                uv_raw = np.array(poly.InternalUVNodes(), dtype=np.float64)
 
                 uv_min = uv_raw.min(axis=0)
                 uv_max = uv_raw.max(axis=0)
@@ -2978,14 +2970,11 @@ class Shape(NodeMixin, Generic[TOPODS]):
                     }
                 )
 
-            # Triangles
-            for t in poly.Triangles():
-                n1, n2, n3 = t.Value(1), t.Value(2), t.Value(3)
-                if is_reversed:
-                    n1, n2 = n2, n1
-                all_triangles.append(
-                    (n1 + offset - 1, n2 + offset - 1, n3 + offset - 1)
-                )
+            # Triangles, wound the other way on a reversed face
+            corners = np.array(poly.InternalTriangles()) + (offset - 1)
+            if is_reversed:
+                corners = corners[:, [1, 0, 2]]
+            all_triangles.extend((a, b, c) for a, b, c in corners.tolist())
 
             offset += nb_nodes
 
@@ -3256,12 +3245,12 @@ class Shape(NodeMixin, Generic[TOPODS]):
         # The base of the operation
         base = args[0] if isinstance(args, (list, tuple)) else args
 
-        arg = List_TopoDS_Shape()
+        arg = NCollection_List[TopoDS_Shape]()
         for obj in args:
             if not obj.is_empty:
                 arg.Append(obj._wrapped)
 
-        tool = List_TopoDS_Shape()
+        tool = NCollection_List[TopoDS_Shape]()
         for obj in tools:
             if not obj.is_empty:
                 tool.Append(obj._wrapped)
@@ -3315,12 +3304,12 @@ class Shape(NodeMixin, Generic[TOPODS]):
         if SkipClean.clean:
             upgrader = ShapeUpgrade_UnifySameDomain(topo_result, True, True, True)
             upgrader.AllowInternalEdges(False)
-            # see Shape.clean: OCP gives OCCT failures no common base class
+            # best effort, as in Shape.clean
             try:
                 upgrader.Build()
                 topo_result = downcast(upgrader.Shape())
                 history.merge(ShapeHistory.from_unify(upgrader))
-            except Exception:  # pylint: disable=broad-exception-caught
+            except Standard_Failure:
                 warnings.warn("Boolean operation unable to clean", stacklevel=2)
 
         # Remove unnecessary TopoDS_Compound around single shape
@@ -3387,7 +3376,6 @@ class Shape(NodeMixin, Generic[TOPODS]):
         - vertices that are subjects of V/E, V/F interferences
         - new edges that are subjects of F/F interferences
         - edges that are Common Blocks
-
 
         Args:
             other (Union[Vertex, Edge, Wire, Face]): shape to section with
@@ -3692,9 +3680,9 @@ def topo_distance_to(
 
     if peer_type == "Vertex":
         vertex_neighbors: dict[Shape, set[Shape]] = {peer: set() for peer in peers}
-        vertex_edge_map = (
-            IndexedDataMap_TopoDS_Shape_List_TopoDS_Shape_TopTools_ShapeMapHasher()
-        )
+        vertex_edge_map = NCollection_IndexedDataMap[
+            TopoDS_Shape, NCollection_List[TopoDS_Shape], TopTools_ShapeMapHasher
+        ]()
         TopExp.MapShapesAndAncestors_s(
             parent.wrapped,
             ta.TopAbs_VERTEX,
@@ -3702,15 +3690,13 @@ def topo_distance_to(
             vertex_edge_map,
         )
 
-        for index in range(vertex_edge_map.Extent()):
-            vertex_wrapped = TopoDS.Vertex(vertex_edge_map.FindKey(index + 1))
+        for vertex_key in vertex_edge_map:
+            vertex_wrapped = TopoDS.Vertex(vertex_key)
             vertex_peer = peer_lookup.get(shape_hasher(vertex_wrapped))
             if vertex_peer is None:
                 continue
 
-            for edge_wrapped in list_shapes(
-                vertex_edge_map.FindFromKey(vertex_wrapped)
-            ):
+            for edge_wrapped in list(vertex_edge_map.FindFromKey(vertex_wrapped)):
                 edge = TopoDS.Edge(edge_wrapped)
                 vertex0 = TopoDS_Vertex()
                 vertex1 = TopoDS_Vertex()
@@ -3721,9 +3707,9 @@ def topo_distance_to(
                     if neighbor is not None and neighbor != vertex_peer:
                         vertex_neighbors[vertex_peer].add(neighbor)
     else:
-        connector_peer_map = (
-            IndexedDataMap_TopoDS_Shape_List_TopoDS_Shape_TopTools_ShapeMapHasher()
-        )
+        connector_peer_map = NCollection_IndexedDataMap[
+            TopoDS_Shape, NCollection_List[TopoDS_Shape], TopTools_ShapeMapHasher
+        ]()
         TopExp.MapShapesAndAncestors_s(
             parent.wrapped,
             connector_enum_lut[peer_type],
@@ -3734,10 +3720,9 @@ def topo_distance_to(
         peer_connectors: dict[Shape, list[TopoDS_Shape]] = {peer: [] for peer in peers}
         connector_to_peers: dict[TopoDS_Shape, list[Shape]] = {}
 
-        for index in range(connector_peer_map.Extent()):
-            connector = connector_peer_map.FindKey(index + 1)
+        for connector in connector_peer_map:
             connected_peers = []
-            for peer_wrapped in list_shapes(connector_peer_map.FindFromKey(connector)):
+            for peer_wrapped in list(connector_peer_map.FindFromKey(connector)):
                 peer = peer_lookup.get(shape_hasher(peer_wrapped))
                 if peer is None:
                     continue
@@ -4957,11 +4942,11 @@ def _topods_bool_op(
     """
     args = list(args)
     tools = list(tools)
-    arg = List_TopoDS_Shape()
+    arg = NCollection_List[TopoDS_Shape]()
     for obj in args:
         arg.Append(obj)
 
-    tool = List_TopoDS_Shape()
+    tool = NCollection_List[TopoDS_Shape]()
     for obj in tools:
         tool.Append(obj)
 

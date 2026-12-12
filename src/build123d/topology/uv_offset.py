@@ -87,20 +87,23 @@ import warnings
 from math import asin, atan2, ceil, cos, degrees, hypot, pi, sin
 from typing import TYPE_CHECKING, NamedTuple
 
-from OCP.BRep import BRep_Builder, BRep_Tool
-from OCP.BRepAdaptor import BRepAdaptor_Curve2d, BRepAdaptor_Surface
-from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeEdge, BRepBuilderAPI_MakeFace
-from OCP.BRepOffsetAPI import BRepOffsetAPI_MakeOffset
-from OCP.Geom import Geom_RectangularTrimmedSurface, Geom_Surface, Geom_TrimmedCurve
-from OCP.GeomAbs import GeomAbs_JoinType
-from OCP.GeomConvert import GeomConvert
-from OCP.Standard import Standard_ConstructionError, Standard_Failure
-from OCP.StdFail import StdFail_NotDone
-from OCP.TopAbs import TopAbs_ShapeEnum
-from OCP.TopExp import TopExp_Explorer
-from OCP.TopLoc import TopLoc_Location
-from OCP.gp import gp_Pnt, gp_Pnt2d, gp_Vec, gp_Vec2d
-from OCP.TopoDS import TopoDS, TopoDS_Compound, TopoDS_Edge
+from nanocct.BRep import BRep_Builder, BRep_Tool
+from nanocct.BRepAdaptor import BRepAdaptor_Curve2d, BRepAdaptor_Surface
+from nanocct.BRepBuilderAPI import BRepBuilderAPI_MakeEdge, BRepBuilderAPI_MakeFace
+from nanocct.BRepOffsetAPI import BRepOffsetAPI_MakeOffset
+from nanocct.Geom import Geom_RectangularTrimmedSurface, Geom_Surface, Geom_TrimmedCurve
+from nanocct.GeomAbs import GeomAbs_JoinType
+from nanocct.GeomConvert import GeomConvert
+from nanocct.Standard import Standard_Failure
+from nanocct.TopAbs import TopAbs_ShapeEnum
+from nanocct.TopExp import TopExp_Explorer
+from nanocct.TopLoc import TopLoc_Location
+from nanocct.gp import gp_Pnt, gp_Pnt2d, gp_Vec, gp_Vec2d
+from nanocct.TopoDS import (
+    TopoDS_Compound,
+    TopoDS_Edge,
+)
+from nanocct import TopoDS
 
 from build123d.build_enums import GeomType, Kind
 from build123d.geometry import (
@@ -832,11 +835,10 @@ def _offset_geodesic(
             ]
     # The kernel's booleans and the writing of their results fail in many
     # ways when there is a great deal to join, each with an error of its
-    # own; OCP gives those no common base class, and what matters to the
-    # caller is the same in every case
+    # own; what matters to the caller is the same in every case
     try:
         regions = _reshaped(flat, tools, amount, turns, round_it)
-    except Exception as error:  # pylint: disable=broad-exception-caught
+    except (Standard_Failure, ValueError) as error:
         raise _not_built() from error
     ended = False
     if amount > 0:
@@ -847,7 +849,7 @@ def _offset_geodesic(
         regions = covered
     try:
         faces = _written(regions, UVFrame(carrier, to_uv, tolerance))
-    except Exception as error:  # pylint: disable=broad-exception-caught
+    except (Standard_Failure, ValueError) as error:
         raise _not_built() from error
     _prove(edges, faces, amount, ended)
     return faces
@@ -1027,8 +1029,7 @@ def _closed_up(wire: Wire) -> Wire:
     # each edge's curve as a B-spline, with what kind of curve it was
     loose = []
     for edge in edges:
-        first, last = BRep_Tool.Range_s(edge.wrapped)
-        curve = BRep_Tool.Curve_s(edge.wrapped, first, last)
+        curve, first, last = BRep_Tool.Curve_s(edge.wrapped)
         spline = GeomConvert.CurveToBSplineCurve_s(
             Geom_TrimmedCurve(curve, first, last)
         )
@@ -1646,12 +1647,7 @@ def _kernel_try(wire: Wire, distance: float, kind: Kind) -> list[Wire] | None:
     try:
         builder.Perform(distance)
         done = builder.IsDone() and not builder.Shape().IsNull()
-    except (
-        RuntimeError,
-        Standard_Failure,
-        Standard_ConstructionError,
-        StdFail_NotDone,
-    ):
+    except Standard_Failure:
         done = False
     if not done:
         return None

@@ -6,7 +6,7 @@ Materials
 
 A shape can be told what it is made of, and with a material it has a mass,
 a colour, and an appearance that viewers and exported files can use.
-Materials come from `bd_materials <https://github.com/bernhard-42/bd_materials>`_,
+Materials come from `bd_materials <https://github.com/build123d/bd_materials>`_,
 which is installed with build123d. For a guided introduction see
 :ref:`material_tutorial`.
 
@@ -53,7 +53,7 @@ shape's ``material``.
 
 Each function takes a ``grade`` for the particular alloy or species, and
 defaults to a common one: ``metals.aluminum()`` is 6061-T6. The
-`bd_materials catalogue <https://github.com/bernhard-42/bd_materials#2-materials--finishes--organised-by-manufacturing-process>`_
+`bd_materials catalogue <https://github.com/build123d/bd_materials#2-materials--finishes--organised-by-manufacturing-process>`_
 lists what is available.
 
 A material can also be assigned by name:

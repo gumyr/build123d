@@ -28,11 +28,11 @@ license:
 
 import unittest
 
-from OCP.Bnd import Bnd_Box
+from nanocct.Bnd import Bnd_Box
 from build123d.geometry import BoundBox, Vector
 from build123d.topology import Solid, Vertex
 
-from OCP.TopoDS import TopoDS_Shape
+from nanocct.TopoDS import TopoDS_Shape
 
 
 class TestBoundBox(unittest.TestCase):
@@ -83,9 +83,7 @@ class TestBoundBox(unittest.TestCase):
         # Invalid shape keyword
         with self.assertRaises(TypeError) as ctx:
             BoundBox(shape="not a shape")
-        self.assertEqual(
-            "Invalid argument for shape: not a shape", str(ctx.exception)
-        )
+        self.assertEqual("Invalid argument for shape: not a shape", str(ctx.exception))
 
     def test_shape_constructor(self):
         shape = Solid.make_box(1, 2, 3)

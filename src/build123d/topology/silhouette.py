@@ -42,21 +42,28 @@ from dataclasses import dataclass
 from math import pi
 from typing import TYPE_CHECKING, cast
 
-from OCP.BRep import BRep_Tool
-from OCP.BRepAdaptor import BRepAdaptor_Surface
-from OCP.BRepAlgoAPI import BRepAlgoAPI_Common, BRepAlgoAPI_Splitter
-from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeEdge, BRepBuilderAPI_MakeFace
-from OCP.BRepTopAdaptor import BRepTopAdaptor_TopolTool
-from OCP.Contap import Contap_Contour, Contap_IType, Contap_Line
-from OCP.Geom import Geom_Plane, Geom_TrimmedCurve
-from OCP.GeomProjLib import GeomProjLib
-from OCP.collections import List_TopoDS_Shape
-from OCP.gp import gp_Ax3, gp_Dir, gp_Pln, gp_Pnt, gp_Pnt2d, gp_Vec
-from OCP.Standard import Standard_Failure
-from OCP.StdFail import StdFail_NotDone
-from OCP.TopAbs import TopAbs_EDGE
-from OCP.TopExp import TopExp_Explorer
-from OCP.TopoDS import TopoDS, TopoDS_Edge, TopoDS_Face, TopoDS_Shell, TopoDS_Vertex
+from nanocct.BRep import BRep_Tool
+from nanocct.BRepAdaptor import BRepAdaptor_Surface
+from nanocct.BRepAlgoAPI import BRepAlgoAPI_Common, BRepAlgoAPI_Splitter
+from nanocct.BRepBuilderAPI import BRepBuilderAPI_MakeEdge, BRepBuilderAPI_MakeFace
+from nanocct.BRepTopAdaptor import BRepTopAdaptor_TopolTool
+from nanocct.Contap import Contap_Contour, Contap_IType, Contap_Line
+from nanocct.Geom import Geom_Plane, Geom_TrimmedCurve
+from nanocct.GeomProjLib import GeomProjLib
+from nanocct.NCollection import NCollection_List
+from nanocct.TopoDS import TopoDS_Shape
+from nanocct.gp import gp_Ax3, gp_Dir, gp_Pln, gp_Pnt, gp_Pnt2d, gp_Vec
+from nanocct.Standard import Standard_Failure
+from nanocct.StdFail import StdFail_NotDone
+from nanocct.TopAbs import TopAbs_EDGE
+from nanocct.TopExp import TopExp_Explorer
+from nanocct.TopoDS import (
+    TopoDS_Edge,
+    TopoDS_Face,
+    TopoDS_Shell,
+    TopoDS_Vertex,
+)
+from nanocct import TopoDS
 
 from build123d.build_enums import GeomType
 from build123d.geometry import (
@@ -338,13 +345,13 @@ def split_by_silhouette(shape: Shape, viewer: Viewer) -> tuple[Shape, ShapeHisto
     on a cut that ends at a pole of the surface: the two meridians of a sphere
     seen square to its axis, or the lines from the apex of a cone.
     """
-    tools = List_TopoDS_Shape()
+    tools = NCollection_List[TopoDS_Shape]()
     for face in shape.faces():
         for edge in silhouette_edges(face, viewer):
             tools.Append(edge.wrapped)
     if tools.Size() == 0:
         return shape, ShapeHistory(before=[shape.wrapped])
-    arguments = List_TopoDS_Shape()
+    arguments = NCollection_List[TopoDS_Shape]()
     arguments.Append(shape.wrapped)
     splitter = BRepAlgoAPI_Splitter()
     splitter.SetArguments(arguments)
@@ -462,7 +469,10 @@ def _project_profile_by_extrusion(
     max_dimension = find_max_dimension([profile, target])
     extrusion = _extrude_topods_shape(profile.wrapped, direction * max_dimension)
 
-    arguments, tools = List_TopoDS_Shape(), List_TopoDS_Shape()
+    arguments, tools = (
+        NCollection_List[TopoDS_Shape](),
+        NCollection_List[TopoDS_Shape](),
+    )
     arguments.Append(target.wrapped)
     tools.Append(extrusion)
     operation = BRepAlgoAPI_Common()
@@ -674,10 +684,10 @@ def curve_shadow(edge: Edge, plane: Plane, direction: Vector) -> list[Edge]:
             frame.from_local_coords(Vector(extent.min.X, 0, 0)),
             frame.from_local_coords(Vector(extent.max.X, 0, 0)),
         )
-    first, last = BRep_Tool.Range_s(edge.wrapped)
+    edge_curve, first, last = BRep_Tool.Curve_s(edge.wrapped)
     # A straight edge lies on an endless line, whose shadow would be made
     # over the whole of it and lose every digit at the edge's own parameters
-    curve = Geom_TrimmedCurve(BRep_Tool.Curve_s(edge.wrapped, first, last), first, last)
+    curve = Geom_TrimmedCurve(edge_curve, first, last)
     geom_plane = Geom_Plane(
         gp_Ax3(gp_Pnt(*plane.origin), gp_Dir(*plane.z_dir), gp_Dir(*plane.x_dir))
     )

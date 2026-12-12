@@ -33,7 +33,7 @@ license:
 
 import inspect
 
-from OCP.BRep import BRep_Tool
+from nanocct.BRep import BRep_Tool
 
 from build123d import *
 
@@ -100,7 +100,7 @@ for level in ContinuityLevel:
         assert (blend % 0 - first % 1).length < 1e-6
         assert (blend % 1 - second % 0).length < 1e-6
         assert blend.geom_type == GeomType.BEZIER
-        degrees[level] = BRep_Tool.Curve_s(blend.wrapped, 0, 1).Degree()
+        degrees[level] = BRep_Tool.Curve_s(blend.wrapped)[0].Degree()
 assert degrees == {ContinuityLevel.C1: 3, ContinuityLevel.C2: 5}
 
 # ---------------------------------------------------------------------------

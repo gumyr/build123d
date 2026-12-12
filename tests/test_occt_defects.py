@@ -39,8 +39,8 @@ from math import cos, radians, sin, tan
 from pathlib import Path
 
 import pytest
-from OCP.Standard import Standard_Failure
-from OCP.StdFail import StdFail_NotDone
+from nanocct.Standard import Standard_Failure
+from nanocct.StdFail import StdFail_NotDone
 
 from build123d import (
     Align,
@@ -113,20 +113,17 @@ def occt_defect(issue: int, summary: str):
 class TestBooleanSeams(unittest.TestCase):
     """UnifySameDomain after a boolean damages seam-split periodic faces"""
 
-    @occt_defect(1428, "clean() deletes the sphere cap crossed by the seam")
     def test_sphere_minus_box_keeps_all_caps(self):
         caps = Sphere(5) - Box(8, 8, 8)
         self.assertEqual(len(caps.solids()), 6)
         self.assertAlmostEqual(caps.volume, 87.9646, 3)
 
-    @occt_defect(590, "box minus a sphere crossing its seam is invalid")
     def test_box_minus_sphere_dimple(self):
         dimpled = Box(2, 2, 2) - Pos(-1.5) * Sphere(1)
         self.assertTrue(dimpled.is_valid)
         cap_volume = math.pi * 0.5**2 * (3 - 0.5) / 3
         self.assertAlmostEqual(dimpled.volume, 8 - cap_volume, 3)
 
-    @occt_defect(1271, "fusing a bump near the seam of a sphere loses the bump")
     def test_sphere_bump_fuse(self):
         hemisphere = Sphere(
             40, arc_size1=0, arc_size2=90, align=(Align.CENTER, Align.CENTER, Align.MIN)
@@ -139,7 +136,6 @@ class TestBooleanSeams(unittest.TestCase):
         self.assertTrue(bumped.is_valid)
         self.assertGreater(bumped.volume, hemisphere.volume)
 
-    @occt_defect(1123, "a hole through an extruded arc shell is incomplete")
     def test_hole_through_cylindrical_shell(self):
         inner = CenterArc((0, 0), 50, -30, 60)
         outer = CenterArc((0, 0), 60, -30, 60)
@@ -153,7 +149,6 @@ class TestBooleanSeams(unittest.TestCase):
         # the hole is longer than the 10 wall thickness where it crosses the arcs
         self.assertAlmostEqual(shell.volume - holed.volume, 3154.85, 1)
 
-    @occt_defect(1363, "a radial hole through a revolved body is invalid")
     def test_radial_hole_through_revolved_body(self):
         base = revolve(Plane.XZ * Rectangle(6, 20, align=Align.MIN), axis=Axis.Z)
         outer = revolve(
@@ -170,7 +165,6 @@ class TestBooleanSeams(unittest.TestCase):
         self.assertTrue(holed.is_valid)
         self.assertGreater(model.volume - holed.volume, 1)
 
-    @occt_defect(902, "mirroring a revolved part creates ghost geometry")
     def test_mirror_of_revolved_part(self):
         with BuildPart() as part:
             with BuildSketch(Plane.YZ) as profile:

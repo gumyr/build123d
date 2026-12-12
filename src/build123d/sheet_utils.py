@@ -34,33 +34,37 @@ from dataclasses import dataclass, field
 from math import acos, degrees, radians
 from typing import TYPE_CHECKING, Generic, NamedTuple, TypeVar
 
-import OCP.GeomAbs as ga
-import OCP.TopAbs as ta
-from OCP.collections import (
-    IndexedDataMap_TopoDS_Shape_List_TopoDS_Shape_TopTools_ShapeMapHasher,
+import nanocct.GeomAbs as ga
+import nanocct.TopAbs as ta
+from nanocct.NCollection import (
+    NCollection_IndexedDataMap,
+    NCollection_List,
 )
-from OCP.BRep import BRep_Builder, BRep_Tool
-from OCP.BRepAdaptor import BRepAdaptor_Surface
-from OCP.BRepAlgoAPI import BRepAlgoAPI_Section
-from OCP.BRepBuilderAPI import (
+from nanocct.TopTools import TopTools_ShapeMapHasher
+from nanocct.TopoDS import TopoDS_Shape
+from nanocct.BRep import BRep_Builder
+from nanocct.BRepAdaptor import BRepAdaptor_Surface
+from nanocct.BRepAlgoAPI import BRepAlgoAPI_Section
+from nanocct.BRepBuilderAPI import (
     BRepBuilderAPI_GTransform,
     BRepBuilderAPI_MakeEdge,
     BRepBuilderAPI_MakeFace,
     BRepBuilderAPI_Sewing,
 )
-from OCP.BRepCheck import BRepCheck_Analyzer
-from OCP.BRepTools import BRepTools, BRepTools_WireExplorer
-from OCP.ShapeExtend import ShapeExtend_WireData
-from OCP.ShapeFix import ShapeFix_Face, ShapeFix_Shape, ShapeFix_Wire
-from OCP.TopExp import TopExp
-from OCP.TopLoc import TopLoc_Location
-from OCP.TopoDS import (
-    TopoDS,
+from nanocct.BRepCheck import BRepCheck_Analyzer
+from nanocct.BRepTools import BRepTools, BRepTools_WireExplorer
+from nanocct.ShapeExtend import ShapeExtend_WireData
+from nanocct.ShapeFix import ShapeFix_Face, ShapeFix_Shape, ShapeFix_Wire
+from nanocct.TopExp import TopExp
+from nanocct.TopLoc import TopLoc_Location
+from nanocct.TopoDS import (
     TopoDS_Edge,
     TopoDS_Face,
     TopoDS_Shell,
     TopoDS_Wire,
 )
+from nanocct import TopoDS
+from nanocct.BRep import BRep_Tool
 
 from build123d.build_enums import GeomType, SheetSurface
 from build123d.geometry import TOLERANCE, Axis, Location, Matrix, Plane, Vector
@@ -356,8 +360,7 @@ def _uv_topods_edge(
         xy_face = BRepBuilderAPI_MakeFace(Plane.XY.wrapped).Face()
         xy_surface = BRep_Tool.Surface_s(xy_face)
 
-    first, last = BRep_Tool.Range_s(source_edge, source_face)
-    pcurve = BRep_Tool.CurveOnSurface_s(source_edge, source_face, first, last)
+    pcurve, first, last = BRep_Tool.CurveOnSurface_s(source_edge, source_face)
     edge_builder = BRepBuilderAPI_MakeEdge(pcurve, xy_surface, first, last)
     if not edge_builder.IsDone():  # pragma: no cover
         raise ValueError("Unable to convert pcurve to a planar edge")
@@ -817,9 +820,9 @@ def _unfold_shell(
     adjacency: dict[int, list[tuple[int, TopoDS_Edge]]] = {
         key: [] for key in faces_by_key
     }
-    edge_face_map = (
-        IndexedDataMap_TopoDS_Shape_List_TopoDS_Shape_TopTools_ShapeMapHasher()
-    )
+    edge_face_map = NCollection_IndexedDataMap[
+        TopoDS_Shape, NCollection_List[TopoDS_Shape], TopTools_ShapeMapHasher
+    ]()
     TopExp.MapShapesAndAncestors_s(shell, ta.TopAbs_EDGE, ta.TopAbs_FACE, edge_face_map)
     for raw_edge in _topods_entities(shell, "Edge"):
         edge = TopoDS.Edge(raw_edge)

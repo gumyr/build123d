@@ -99,7 +99,7 @@ autodoc_default_options = {
     "show-inheriance": False,
 }
 
-# autodoc_mock_imports = ["OCP"]
+# autodoc_mock_imports = ["nanocct"]
 
 # Link the standard library's types in signatures (os.PathLike, Iterable,
 # Sequence and so on) to the Python documentation. The inventory is fetched
@@ -131,11 +131,11 @@ html_baseurl = os.environ.get(
     "https://build123d.readthedocs.io/en/latest/",
 )
 # Read the Docs uses a numeric Git identifier for pull-request previews, which
-# isn't a branch in the upstream repository. Link those previews to dev.
+# isn't a branch in the upstream repository. Link those previews to main.
 github_version = (
-    "dev"
+    "main"
     if os.environ.get("READTHEDOCS_VERSION_TYPE") == "external"
-    else os.environ.get("READTHEDOCS_GIT_IDENTIFIER", "dev")
+    else os.environ.get("READTHEDOCS_GIT_IDENTIFIER", "main")
 )
 html_context = {
     "display_github": True,

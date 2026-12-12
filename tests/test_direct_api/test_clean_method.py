@@ -29,6 +29,8 @@ license:
 import unittest
 from unittest.mock import patch, MagicMock
 
+from nanocct.Standard import Standard_Failure
+
 from build123d.topology import Solid
 
 
@@ -42,7 +44,7 @@ class TestCleanMethod(unittest.TestCase):
     def test_clean_warning_on_exception(self, mock_shape_upgrade):
         # Mock the upgrader
         mock_upgrader = mock_shape_upgrade.return_value
-        mock_upgrader.Build.side_effect = Exception("Mocked Build failure")
+        mock_upgrader.Build.side_effect = Standard_Failure("Mocked Build failure")
 
         # Capture warnings
         with self.assertWarns(Warning) as warn_context:

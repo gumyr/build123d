@@ -40,8 +40,8 @@ from zoneinfo import ZoneInfo
 
 import pytest
 import requests
-from OCP.Standard import Standard_Failure
-from OCP.XCAFApp import XCAFApp_Application
+from nanocct.Standard import Standard_Failure
+from nanocct.XCAFApp import XCAFApp_Application
 
 from build123d.build_common import GridLocations
 from build123d.build_enums import Unit
