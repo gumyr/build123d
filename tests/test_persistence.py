@@ -123,6 +123,53 @@ class TestPersistence(unittest.TestCase):
         # a deep copy has new kernel sub-shapes the record does not describe
         self.assertIsNone(copy.deepcopy(result)._history)
 
+    def test_serialize_geometry(self):
+        """Vector, Axis, Plane, Color and Matrix pickle to an equal object"""
+        originals = {
+            "vector": Vector(0.1, -2 / 3, 5),
+            "axis": Axis((1, 2, 3), (1, 1, 1)),
+            "plane": Plane((1, 2, 3), x_dir=(1, 1, 0), z_dir=(0, 0, 1)),
+            "color": Color("steelblue", 0.3),
+        }
+        for name, original in originals.items():
+            with self.subTest(name):
+                retrieved = pickle.loads(pickle.dumps(original))
+                self.assertIsNot(retrieved, original)
+                self.assertIs(type(retrieved), type(original))
+                self.assertEqual(retrieved, original)
+
+        matrices = {
+            "rotation": Matrix(Rot(10, 20, 30).wrapped.Transformation()),
+            "affine": Matrix([[1, 0.2, 0, 4], [0, 2, 0.5, 5], [0.1, 0, 3, 6]]),
+        }
+        for name, original in matrices.items():
+            with self.subTest(name):
+                retrieved = pickle.loads(pickle.dumps(original))
+                for row in range(3):
+                    for col in range(4):
+                        self.assertAlmostEqual(
+                            retrieved[row, col], original[row, col], places=12
+                        )
+
+    def test_serialize_bound_box(self):
+        """A BoundBox pickles and copies to a box of its own with the same
+        corners, and the empty box stays empty"""
+        original = (Pos(1, 2, 3) * Box(1, 2, 3)).bounding_box()
+        for name, duplicate in (
+            ("pickle", lambda box: pickle.loads(pickle.dumps(box))),
+            ("copy", copy.copy),
+            ("deepcopy", copy.deepcopy),
+        ):
+            with self.subTest(name):
+                retrieved = duplicate(original)
+                self.assertIsNot(retrieved.wrapped, original.wrapped)
+                self.assertEqual(tuple(retrieved.min), tuple(original.min))
+                self.assertEqual(tuple(retrieved.max), tuple(original.max))
+                self.assertEqual(tuple(retrieved.size), tuple(original.size))
+
+        empty = pickle.loads(pickle.dumps(BoundBox(Solid())))
+        self.assertTrue(empty.is_empty)
+
 
 if __name__ == "__main__":
     unittest.main()

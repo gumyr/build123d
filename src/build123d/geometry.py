@@ -586,6 +586,10 @@ class Vector:
         """Return deepcopy of self"""
         return Vector(self.X, self.Y, self.Z)
 
+    def __reduce__(self):
+        """Pickle as the three components"""
+        return (self.__class__, (self.X, self.Y, self.Z))
+
     def to_pnt(self) -> gp_Pnt:
         """Convert to OCCT gp_Pnt object"""
         return gp_Pnt(self.wrapped.XYZ())
@@ -857,6 +861,10 @@ class Axis(metaclass=AxisMeta):
     def __deepcopy__(self, _memo) -> Axis:
         """Return deepcopy of self"""
         return Axis(self.position, self.direction)
+
+    def __reduce__(self):
+        """Pickle as the origin and the direction"""
+        return (self.__class__, (tuple(self.position), tuple(self.direction)))
 
     def __hash__(self) -> int:
         """Hash of Axis"""
@@ -1214,6 +1222,20 @@ class BoundBox:
         self.min = Vector(x_min, y_min, z_min)  #: location of minimum corner
         self.max = Vector(x_max, y_max, z_max)  #: location of maximum corner
         self.size = Vector(x_max - x_min, y_max - y_min, z_max - z_min)  #: overall size
+
+    @staticmethod
+    def _restore(extents: tuple[float, ...] | None) -> BoundBox:
+        """A BoundBox of the given minimum and maximum corners, or the empty
+        one for none: how pickle and copy rebuild a box"""
+        box = Bnd_Box()
+        if extents is not None:
+            box.Update(*extents)
+        return BoundBox(box)
+
+    def __reduce__(self):
+        """Pickle as the two corners, which include any gap the OCCT box had"""
+        extents = None if self.wrapped is None else (*self.min, *self.max)
+        return (BoundBox._restore, (extents,))
 
     @property
     def measure(self) -> float:
@@ -1638,6 +1660,10 @@ class Color:
     def __deepcopy__(self, _memo) -> Color:
         """Return deepcopy of self"""
         return Color(*tuple(self))
+
+    def __reduce__(self):
+        """Pickle as red, green, blue and alpha"""
+        return (self.__class__, tuple(self))
 
     def __eq__(self, other: object) -> bool:
         """Colors equal operator ==: the same red, green, blue and alpha"""
@@ -2942,6 +2968,11 @@ class Matrix:
         """Return deepcopy of self"""
         return Matrix(gp_GTrsf(self.wrapped))
 
+    def __reduce__(self):
+        """Pickle as the three rows of the transformation"""
+        rows = [[self[row, col] for col in range(4)] for row in range(3)]
+        return (self.__class__, (rows,))
+
     def __getitem__(self, row_col: tuple[int, int]) -> float:
         """Provide Matrix[r, c] syntax for accessing individual values. The row
         and column parameters start at zero, which is consistent with most
@@ -3364,6 +3395,13 @@ class Plane(metaclass=PlaneMeta):
     def __deepcopy__(self, _memo) -> Plane:
         """Return deepcopy of self"""
         return Plane(gp_Pln(self.wrapped.Position()))
+
+    def __reduce__(self):
+        """Pickle as the origin and the x and z directions"""
+        return (
+            self.__class__,
+            (tuple(self.origin), tuple(self.x_dir), tuple(self.z_dir)),
+        )
 
     def __eq__(self, other: object):
         """Are planes equal operator =="""
