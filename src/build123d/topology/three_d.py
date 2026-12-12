@@ -445,11 +445,11 @@ class Mixin3D(Shape[TOPODS]):
             new_shape = self._make_3d_result(fillet_builder.Shape())
             if not new_shape.is_valid:
                 raise Standard_Failure
-        except (StdFail_NotDone, Standard_Failure) as err:
+        except Standard_Failure as err:
             details = ""
             try:
                 details = _fillet_failure_details(fillet_builder, native_edges)
-            except Exception:  # pylint: disable=broad-exception-caught
+            except Standard_Failure:
                 pass  # Diagnostics must not mask the original kernel failure.
             raise ValueError(
                 f"Failed creating a fillet with radius of {radius}{details}, try a"

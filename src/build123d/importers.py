@@ -26,9 +26,6 @@ license:
 
 """
 
-# pylint has trouble with the OCP imports
-# pylint: disable=no-name-in-module, import-error
-
 import os
 import re
 import unicodedata
@@ -48,7 +45,6 @@ from nanocct.Quantity import Quantity_ColorRGBA
 from nanocct.RWStl import RWStl
 from nanocct.Standard import Standard_Failure
 from nanocct.STEPCAFControl import STEPCAFControl_Reader
-from nanocct.Storage import Storage_StreamReadError
 from nanocct.TCollection import TCollection_AsciiString, TCollection_ExtendedString
 from nanocct.TDataStd import TDataStd_Name
 from nanocct.NCollection import NCollection_Sequence
@@ -136,8 +132,7 @@ def import_brep(
     if binary:
         try:
             BinTools.Read_s(shape, source)
-        except (Storage_StreamReadError, Standard_Failure):
-            # macOS builds of OCP raise the base class instead
+        except Standard_Failure:
             pass  # leaves shape null, reported below
     else:
         BRepTools.Read_s(shape, source, BRep_Builder())

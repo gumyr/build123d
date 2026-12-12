@@ -1356,7 +1356,7 @@ class Mixin1D(Shape[TOPODS]):
                 bbox.diagonal + (other.center() - bbox.center()).length
             )
 
-        # 1D + Plane: run Section directly with OCP Face
+        # 1D + Plane: run Section directly with OCCT Face
         if isinstance(other, Plane):
             face: Shape = Shape(BRepBuilderAPI_MakeFace(other.wrapped).Face())
             section = self._bool_op_list((self,), (face,), BRepAlgoAPI_Section())
@@ -3851,7 +3851,7 @@ class Edge(Mixin1D[TopoDS_Edge]):
             raise ValueError(f"point ({pnt}) is {separation} from edge")
 
         # Method 2: project the point onto the edge
-        # There are known issues with the OCP methods for some
+        # There are known issues with the OCCT methods for some
         # curves which may return negative values or incorrect values at
         # end points.
 
@@ -3875,7 +3875,7 @@ class Edge(Mixin1D[TopoDS_Edge]):
 
         # Method 3: search the edge for the point
         # Note that this search takes about 1.3ms on a complex curve while the
-        # OCP methods take about 0.4ms.
+        # OCCT methods take about 0.4ms.
 
         # This algorithm finds the normalized [0, 1] parameter of a point on an edge
         # by minimizing the 3D distance between the edge and the given point.
@@ -5464,7 +5464,7 @@ class Wire(Mixin1D[TopoDS_Wire]):
         Collapse this wire into a single BSpline edge (internal use).
 
         Concatenates the wire's constituent edges—**in topological order**—into one
-        `Geom_BSplineCurve` using OCP/OCCT's `GeomConvert_CompCurveToBSplineCurve`.
+        `Geom_BSplineCurve` using OCCT's `GeomConvert_CompCurveToBSplineCurve`.
         Degenerate edges are skipped. The resulting topology is a **single Edge**;
         former junctions between original edges become **internal spline knots**
         (C0 corners) but **not vertices**.

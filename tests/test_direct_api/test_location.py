@@ -100,7 +100,7 @@ class TestLocation(unittest.TestCase):
             loc3.wrapped.Transformation().TranslationPart().Z(),
         )
 
-        # Test creation from the OCP.gp.gp_Trsf object
+        # Test creation from the nanocct.gp.gp_Trsf object
         loc4 = Location(gp_Trsf())
         self.assertAlmostEqual(tuple(loc4)[0], (0, 0, 0), 5)
         self.assertAlmostEqual(tuple(loc4)[1], (0, 0, 0), 5)

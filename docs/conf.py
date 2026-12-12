@@ -99,7 +99,7 @@ autodoc_default_options = {
     "show-inheriance": False,
 }
 
-# autodoc_mock_imports = ["OCP"]
+# autodoc_mock_imports = ["nanocct"]
 
 # Link the standard library's types in signatures (os.PathLike, Iterable,
 # Sequence and so on) to the Python documentation. The inventory is fetched

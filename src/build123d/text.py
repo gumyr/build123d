@@ -64,7 +64,7 @@ class FontInfo:
 
 
 class FontManager:
-    """Wrap OCP Font_FontMgr"""
+    """Wrap OCCT Font_FontMgr"""
 
     bundled_path = "data/fonts"
     # Relief SingleLine, by the Relief SingleLine Project Authors (OFL 1.1),
@@ -83,7 +83,7 @@ class FontManager:
     def __init__(self):
         """Initialize FontManager
 
-        Bundled fonts are added to global OCP instance if they haven't already
+        Bundled fonts are added to global OCCT instance if they haven't already
         """
         # Should clarify if this is necessary
         if sys.platform.startswith("linux"):
@@ -92,7 +92,7 @@ class FontManager:
 
         self.manager = Font_FontMgr.GetInstance_s()
 
-        # Check if OCP manager is already initialized. "singleline" alias is canary
+        # Check if OCCT manager is already initialized. "singleline" alias is canary
         aliases = NCollection_Sequence[TCollection_HAsciiString]()
         self.manager.GetAllAliases(aliases)
         aliases = [aliases.Value(i).ToCString() for i in range(1, aliases.Length() + 1)]

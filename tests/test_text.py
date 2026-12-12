@@ -31,7 +31,7 @@ class TestFontManager(unittest.TestCase):
         manager.__init__()
 
     def test_persistence(self):
-        """OCP FontMgr expected to persist db over multiple instances"""
+        """OCCT FontMgr expected to persist db over multiple instances"""
         instance1 = FontManager()
         instance1.manager.ClearFontDataBase()
 

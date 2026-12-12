@@ -215,7 +215,7 @@ class Shape(NodeMixin, Generic[TOPODS]):
         parent (Compound, optional): assembly parent. Defaults to None.
 
     Attributes:
-        wrapped (TopoDS_Shape): the OCP object
+        wrapped (TopoDS_Shape): the OCCT object
         label (str): user assigned label
         color (Color): object color
         joints (dict[str:Joint]): dictionary of joints bound to this object (Solid only)
@@ -397,7 +397,7 @@ class Shape(NodeMixin, Generic[TOPODS]):
 
     @property
     def wrapped(self):
-        """OCP TopoDS object"""
+        """OCCT TopoDS object"""
         return self._wrapped
 
     @wrapped.setter
@@ -1657,17 +1657,15 @@ class Shape(NodeMixin, Generic[TOPODS]):
         upgrader = ShapeUpgrade_UnifySameDomain(self.wrapped, True, True, True)
         upgrader.AllowInternalEdges(False)
         # upgrader.SetAngularTolerance(1e-5)
-        # OCP binds each OCCT failure straight to Exception, so
-        # Standard_ConstructionError is not a Standard_Failure and there is no
-        # base class to name here. Cleaning is best effort anyway: on failure
-        # the uncleaned shape is still usable.
+        # Cleaning is best effort: when the kernel fails, the uncleaned shape
+        # is still usable.
         try:
             upgrader.Build()
             record = self._history_here()
             self.wrapped = tcast(TOPODS, downcast(upgrader.Shape()))
             unified = ShapeHistory.from_unify(upgrader)
             self._made_by(unified if record is None else record.merge(unified))
-        except Exception:  # pylint: disable=broad-exception-caught
+        except Standard_Failure:
             warnings.warn(f"Unable to clean {self}", stacklevel=2)
         return self
 
@@ -3326,12 +3324,12 @@ class Shape(NodeMixin, Generic[TOPODS]):
         if SkipClean.clean:
             upgrader = ShapeUpgrade_UnifySameDomain(topo_result, True, True, True)
             upgrader.AllowInternalEdges(False)
-            # see Shape.clean: OCP gives OCCT failures no common base class
+            # best effort, as in Shape.clean
             try:
                 upgrader.Build()
                 topo_result = downcast(upgrader.Shape())
                 history.merge(ShapeHistory.from_unify(upgrader))
-            except Exception:  # pylint: disable=broad-exception-caught
+            except Standard_Failure:
                 warnings.warn("Boolean operation unable to clean", stacklevel=2)
 
         # Remove unnecessary TopoDS_Compound around single shape

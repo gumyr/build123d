@@ -26,9 +26,6 @@ license:
 
 """
 
-# pylint has trouble with the OCP imports
-# pylint: disable=no-name-in-module, import-error
-
 import math
 import io
 import xml.etree.ElementTree as ET
@@ -838,7 +835,7 @@ class ExportDXF(Export2D):
 
         order = spline.Degree() + 1
         knots = list(spline.KnotSequence())
-        # read the poles by index: iterating the OCP array is far slower
+        # read the poles by index
         poles = [
             self._convert_point(spline.Pole(i)) for i in range(1, spline.NbPoles() + 1)
         ]
@@ -1452,7 +1449,7 @@ class ExportSVG(Export2D):
         )
 
         def make_segment(bezier: Geom_BezierCurve, reverse: bool) -> PathSegment:
-            # read the poles by index: iterating the OCP array is far slower
+            # read the poles by index
             p = [
                 self._path_point(bezier.Pole(i)) for i in range(1, bezier.NbPoles() + 1)
             ]

@@ -70,7 +70,7 @@ class TestPersistence(unittest.TestCase):
         )
 
     def test_serialize_obj(self):
-        # The pickle test tests the serialization of toplevel objects (OCP Shapes and OCP Locs are also tested this way)
+        # The pickle test tests the serialization of toplevel objects (OCCT Shapes and OCCT Locs are also tested this way)
         line = Line((10, 5, 0), (0, 5, 2))
         face = Circle(50)
         solid = Box(10, 5, 2)

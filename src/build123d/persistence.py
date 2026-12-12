@@ -26,9 +26,6 @@ license:
 
 """
 
-# pylint has trouble with the OCP imports
-# pylint: disable=no-name-in-module, import-error
-
 import copyreg
 import io
 import struct
@@ -53,7 +50,8 @@ from build123d.topology import downcast
 
 def serialize_shape(shape: TopoDS_Shape) -> bytes:
     """
-    Serialize a OCP shape, this method can be used to provide a custom serialization algo for pickle
+    Serialize an OCCT shape, this method can be used to provide
+    a custom serialization algo for pickle
     """
     return BinTools.Write_s(shape)
 
@@ -70,7 +68,7 @@ def deserialize_shape(buffer: bytes) -> TopoDS_Shape:
 
 def serialize_location(location: TopLoc_Location) -> bytearray:
     """
-    Serialize a OCP location, this method can be used to provide
+    Serialize an OCCT location, this method can be used to provide
     a custom serialization algo for pickle
     """
     transform = location.Transformation()
@@ -120,18 +118,18 @@ def deserialize_location(buffer: bytes) -> TopLoc_Location:
 
 
 def reduce_shape(shape: TopoDS_Shape) -> tuple:
-    """Special function used by pickle to serialize or deserialize OCP Shapes objects"""
+    """Special function used by pickle to serialize or deserialize OCCT Shapes objects"""
     return (deserialize_shape, (serialize_shape(shape),))
 
 
 def reduce_location(location: TopLoc_Location) -> tuple:
-    """Special function used by pickle to serialize or deserialize OCP Location objects"""
+    """Special function used by pickle to serialize or deserialize OCCT Location objects"""
     return (deserialize_location, (serialize_location(location),))
 
 
 def modify_copyreg():
     """
-    Modify the copyreg so that pickle knows what to look for when it tries to pickle an OCP Shape
+    Modify the copyreg so that pickle knows what to look for when it tries to pickle an OCCT Shape
     """
     copyreg.pickle(TopoDS_Shape, reduce_shape)
     copyreg.pickle(TopoDS_Compound, reduce_shape)

@@ -44,6 +44,7 @@ import nanocct.TopAbs as ta
 from nanocct.BRepAlgoAPI import BRepAlgoAPI_BuilderAlgo
 from nanocct.BRepBuilderAPI import BRepBuilderAPI_Sewing
 from nanocct.BRepTools import BRepTools_History
+from nanocct.Standard import Standard_Failure
 
 # OCCT #1541 workaround; back to nanocct.ShapeUpgrade once OCCT is fixed
 from nanocct.AddOns.ShapeClean import ShapeUpgrade_UnifySameDomain
@@ -75,12 +76,11 @@ def _answers(
     query: Callable[[TopoDS_Shape], NCollection_List[TopoDS_Shape]], shape: TopoDS_Shape
 ) -> list[TopoDS_Shape]:
     """What an algorithm says about one sub-shape, or nothing if it will not say."""
-    # OCP binds each OCCT failure straight to Exception, with no common base:
-    # BRepFilletAPI_MakeFillet2d raises Standard_Failure on one build and
-    # Standard_TypeMismatch on another when asked about a vertex or a face
+    # An algorithm raises when asked about a kind of sub-shape it does not
+    # track: BRepFilletAPI_MakeFillet2d does for a vertex or a face
     try:
         return list(query(shape))
-    except Exception:  # pylint: disable=broad-exception-caught
+    except Standard_Failure:
         return []
 
 

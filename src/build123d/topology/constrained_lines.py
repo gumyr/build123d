@@ -74,12 +74,7 @@ from nanocct.gp import (
     gp_Vec2d,
 )
 from nanocct.IntAna2d import IntAna2d_AnaIntersection
-from nanocct.Standard import (
-    Standard_ConstructionError,
-    Standard_DomainError,
-    Standard_Failure,
-    Standard_OutOfRange,
-)
+from nanocct.Standard import Standard_Failure
 from nanocct.TopoDS import TopoDS_Edge
 from nanocct.BRep import BRep_Tool
 
@@ -96,16 +91,6 @@ TWrap = TypeVar("TWrap")  # whatever the factory returns (Edge or a subclass)
 # Reuse a single XY plane for 3D->2D projection and for 2D-edge building
 _pln_xy = gp_Pln(gp_Ax3(gp_Pnt(0.0, 0.0, 0.0), gp_Dir(0.0, 0.0, 1.0)))
 _surf_xy = Geom_Plane(_pln_xy)
-
-# The exceptions a tangency solver raises when it fails. OCP's exception classes
-# do not derive from one another and the class raised for the same failure
-# differs between platforms, so each has to be named.
-_SOLVER_ERRORS = (
-    Standard_ConstructionError,
-    Standard_DomainError,
-    Standard_Failure,
-    Standard_OutOfRange,
-)
 
 
 # ---------------------------
@@ -273,15 +258,15 @@ def _gp_lin2d_from_axis(ax: Axis) -> gp_Lin2d:
 
 
 # def _qstr(q) -> str:  # pragma: no cover
-#     """Debugging facility that works with OCP's GccEnt enum values"""
+#     """Debugging facility that works with OCCT's GccEnt enum values"""
 #     try:
-#         from OCP.GccEnt import GccEnt_enclosed, GccEnt_enclosing, GccEnt_outside
+#         from nanocct.GccEnt import GccEnt_enclosed, GccEnt_enclosing, GccEnt_outside
 
 #         try:
-#             from OCP.GccEnt import GccEnt_unqualified
+#             from nanocct.GccEnt import GccEnt_unqualified
 #         except ImportError:
 #             # Some OCCT versions name this 'noqualifier'
-#             from OCP.GccEnt import GccEnt_noqualifier as GccEnt_unqualified
+#             from nanocct.GccEnt import GccEnt_noqualifier as GccEnt_unqualified
 #         mapping = {
 #             GccEnt_enclosed: "enclosed",
 #             GccEnt_enclosing: "enclosing",
@@ -403,7 +388,7 @@ def _make_2tan_rad_arcs(
     msg = "Unable to find a tangent arc"
     try:
         gcc = Geom2dGcc_Circ2d2TanRad(*q_o, radius, TOLERANCE)
-    except _SOLVER_ERRORS as con_err:
+    except Standard_Failure as con_err:
         raise RuntimeError(msg) from con_err
     if not gcc.IsDone() or gcc.NbSolutions() == 0:
         raise RuntimeError(msg)
@@ -556,7 +541,7 @@ def _make_2tan_on_arcs(
             assert isinstance(q_o[0], Geom2d_Point)
             assert isinstance(q_o[1], Geom2d_Point)
             gcc = Geom2dGcc_Circ2d2TanOn(q_o[0], q_o[1], adapt_on, TOLERANCE)
-    except _SOLVER_ERRORS as con_err:
+    except Standard_Failure as con_err:
         raise RuntimeError(msg) from con_err
 
     if not gcc.IsDone() or gcc.NbSolutions() == 0:
@@ -654,7 +639,7 @@ def _make_3tan_arcs(
     msg = "Unable to find a circle tangent to all three objects"
     try:
         gcc = Geom2dGcc_Circ2d3Tan(*q_o, TOLERANCE, *guesses)
-    except _SOLVER_ERRORS as con_err:
+    except Standard_Failure as con_err:
         raise RuntimeError(msg) from con_err
     if not gcc.IsDone() or gcc.NbSolutions() == 0:
         raise RuntimeError(msg)

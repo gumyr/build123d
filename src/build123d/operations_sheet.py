@@ -38,6 +38,7 @@ from scipy.optimize import brentq
 from nanocct.BRepBuilderAPI import BRepBuilderAPI_MakeFace
 from nanocct.Geom import Geom_CylindricalSurface
 from nanocct.gp import gp_Ax3
+from nanocct.Standard import Standard_Failure
 
 from build123d.build_common import flatten_sequence, validate_inputs
 from build123d.build_enums import (
@@ -1314,7 +1315,7 @@ def _remodel_flange(face: Face, moved: dict[Vertex, Vector]) -> Face:
             edges.append(Edge.make_line(new_start, new_end))
     try:
         remodelled = Face(Wire(edges), face.inner_wires())
-    except Exception as err:  # the kernel's failures share no base class
+    except Standard_Failure as err:
         raise ValueError("the miter cuts across a hole in the flange") from err
     if not remodelled.is_valid:
         raise ValueError("the miter cuts across a hole in the flange")

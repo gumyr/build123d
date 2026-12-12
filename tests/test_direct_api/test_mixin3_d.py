@@ -32,7 +32,6 @@ from unittest.mock import Mock, patch, PropertyMock
 from nanocct.BRepFilletAPI import BRepFilletAPI_MakeFillet
 from nanocct.ChFiDS import ChFiDS_ErrorStatus
 from nanocct.Standard import Standard_Failure
-from nanocct.StdFail import StdFail_NotDone
 import nanocct.TopoDS as TopoDS
 
 from build123d.build_enums import CenterOf, GeomType, Kind
@@ -44,9 +43,8 @@ from build123d.operations_generic import fillet
 from build123d.operations_part import extrude
 from build123d.topology import Compound, Edge, Face, Part, Shape, Solid
 
-# A failed fillet is StdFail_NotDone on Linux and Windows and Standard_Failure
-# on macOS; the two are unrelated classes in OCP, and Mixin3D.fillet catches both
-KERNEL_FAILURES = (StdFail_NotDone, Standard_Failure)
+# Every kernel failure derives from Standard_Failure, which Mixin3D.fillet catches
+KERNEL_FAILURE = Standard_Failure
 
 
 class TestFilletFailures(unittest.TestCase):
@@ -71,7 +69,7 @@ class TestFilletFailures(unittest.TestCase):
                 with self.assertRaises(ValueError) as caught:
                     shape.fillet(3, shape.edges())
                 self.assertEqual(str(caught.exception), self.plate_message)
-                self.assertIsInstance(caught.exception.__cause__, KERNEL_FAILURES)
+                self.assertIsInstance(caught.exception.__cause__, KERNEL_FAILURE)
 
     def test_operation(self):
         """The fillet operation reports the same edges in algebra and builder mode."""
@@ -166,7 +164,9 @@ class TestFilletFailures(unittest.TestCase):
         ):
             with self.subTest(method=method):
                 builder = Mock(wraps=BRepFilletAPI_MakeFillet(plate.wrapped))
-                getattr(builder, method).side_effect = RuntimeError("readback failed")
+                getattr(builder, method).side_effect = Standard_Failure(
+                    "readback failed"
+                )
                 with patch(
                     "build123d.topology.three_d.BRepFilletAPI_MakeFillet",
                     return_value=builder,
@@ -177,7 +177,7 @@ class TestFilletFailures(unittest.TestCase):
                     str(caught.exception),
                     "Failed creating a fillet with radius of 3" + self.advice,
                 )
-                self.assertIsInstance(caught.exception.__cause__, KERNEL_FAILURES)
+                self.assertIsInstance(caught.exception.__cause__, KERNEL_FAILURE)
 
     def test_group_failure_reasons(self):
         """Different kernel statuses form separate readable groups in caller order."""

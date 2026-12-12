@@ -94,8 +94,7 @@ from nanocct.BRepOffsetAPI import BRepOffsetAPI_MakeOffset
 from nanocct.Geom import Geom_RectangularTrimmedSurface, Geom_Surface, Geom_TrimmedCurve
 from nanocct.GeomAbs import GeomAbs_JoinType
 from nanocct.GeomConvert import GeomConvert
-from nanocct.Standard import Standard_ConstructionError, Standard_Failure
-from nanocct.StdFail import StdFail_NotDone
+from nanocct.Standard import Standard_Failure
 from nanocct.TopAbs import TopAbs_ShapeEnum
 from nanocct.TopExp import TopExp_Explorer
 from nanocct.TopLoc import TopLoc_Location
@@ -836,11 +835,10 @@ def _offset_geodesic(
             ]
     # The kernel's booleans and the writing of their results fail in many
     # ways when there is a great deal to join, each with an error of its
-    # own; OCP gives those no common base class, and what matters to the
-    # caller is the same in every case
+    # own; what matters to the caller is the same in every case
     try:
         regions = _reshaped(flat, tools, amount, turns, round_it)
-    except Exception as error:  # pylint: disable=broad-exception-caught
+    except (Standard_Failure, ValueError) as error:
         raise _not_built() from error
     ended = False
     if amount > 0:
@@ -851,7 +849,7 @@ def _offset_geodesic(
         regions = covered
     try:
         faces = _written(regions, UVFrame(carrier, to_uv, tolerance))
-    except Exception as error:  # pylint: disable=broad-exception-caught
+    except (Standard_Failure, ValueError) as error:
         raise _not_built() from error
     _prove(edges, faces, amount, ended)
     return faces
@@ -1649,12 +1647,7 @@ def _kernel_try(wire: Wire, distance: float, kind: Kind) -> list[Wire] | None:
     try:
         builder.Perform(distance)
         done = builder.IsDone() and not builder.Shape().IsNull()
-    except (
-        RuntimeError,
-        Standard_Failure,
-        Standard_ConstructionError,
-        StdFail_NotDone,
-    ):
+    except Standard_Failure:
         done = False
     if not done:
         return None

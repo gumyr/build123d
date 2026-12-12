@@ -29,8 +29,6 @@ license:
 
 from __future__ import annotations
 
-# pylint has trouble with the OCP imports
-# pylint: disable=no-name-in-module, import-error
 # other pylint warning to temp remove:
 #   too-many-arguments, too-many-locals, too-many-public-methods,
 #   too-many-statements, too-many-instance-attributes, too-many-branches
@@ -81,7 +79,6 @@ from nanocct.gp import (
     gp_Pnt,
     gp_Quaternion,
     gp_Trsf,
-    gp_TrsfForm,
     gp_Vec,
     gp_XYZ,
 )
@@ -186,7 +183,7 @@ class Vector:
     the returned Vector has the value of 0, 0, 0.
 
     Attributes:
-        wrapped (gp_Vec): the OCP vector object
+        wrapped (gp_Vec): the OCCT vector object
 
     """
 
@@ -728,7 +725,7 @@ class Axis(metaclass=AxisMeta):
     Attributes:
         position (Vector): the global position of the axis origin
         direction (Vector): the normalized direction vector
-        wrapped (gp_Ax1): the OCP axis object
+        wrapped (gp_Ax1): the OCCT axis object
     """
 
     build123d_type: ClassVar[str] = "Axis"
@@ -825,7 +822,7 @@ class Axis(metaclass=AxisMeta):
 
     @property
     def wrapped(self):
-        """OCP object"""
+        """OCCT object"""
         return self._wrapped
 
     @property
@@ -1475,7 +1472,7 @@ class Color:
     Color object based on OCCT Quantity_ColorRGBA.
 
     Attributes:
-        wrapped (Quantity_ColorRGBA): the OCP color object
+        wrapped (Quantity_ColorRGBA): the OCCT color object
     """
 
     @overload
@@ -1777,7 +1774,7 @@ ColorLike: TypeAlias = (
     | int  # hex, ex: 0xff0000
     | tuple[int, int]  # hex + alpha, ex: (0xff0000, 0x80)
     | Color
-    | Quantity_ColorRGBA  # OCP color
+    | Quantity_ColorRGBA  # OCCT color
 )
 
 
@@ -1851,7 +1848,7 @@ class Location:
     in build123d.
 
     Attributes:
-        wrapped (TopLoc_Location): the OCP location object
+        wrapped (TopLoc_Location): the OCCT location object
 
     """
 
@@ -2029,7 +2026,7 @@ class Location:
 
     @property
     def wrapped(self) -> TopLoc_Location:
-        """OCP object"""
+        """OCCT object"""
         return self._wrapped
 
     @property
@@ -2351,7 +2348,7 @@ class OrientedBoundBox:
 
     @property
     def wrapped(self):
-        """OCP object"""
+        """OCCT object"""
         return self._wrapped
 
     @property
@@ -2748,7 +2745,7 @@ class Matrix:
     since this is a transform matrix.
 
     Attributes:
-        wrapped (gp_GTrsf): the OCP transformation function
+        wrapped (gp_GTrsf): the OCCT transformation function
     """
 
     @overload
@@ -2824,7 +2821,7 @@ class Matrix:
                     for j, value in enumerate(row):
                         trsf.SetValue(i + 1, j + 1, value)
 
-        self.wrapped = trsf  #: the OCP transformation function
+        self.wrapped = trsf  #: the OCCT transformation function
 
     @staticmethod
     def _is_similarity(rows: list[list[float]]) -> bool:
@@ -2939,23 +2936,11 @@ class Matrix:
 
     def __copy__(self) -> Matrix:
         """Return copy of self"""
-        return Matrix(self._copied_trsf())
+        return Matrix(gp_GTrsf(self.wrapped))
 
     def __deepcopy__(self, _memo) -> Matrix:
         """Return deepcopy of self"""
-        return Matrix(self._copied_trsf())
-
-    def _copied_trsf(self) -> gp_GTrsf:
-        """An independent copy of the OCP transform
-
-        ``gp_GTrsf`` has no copy constructor in OCP. A similarity is copied
-        through its ``gp_Trsf``, which keeps OCCT's record of its form and
-        scale; a general affine transform, which ``Trsf()`` refuses, is copied
-        from its matrix and translation, which hold everything it has.
-        """
-        if self.wrapped.Form() != gp_TrsfForm.gp_Other:
-            return gp_GTrsf(self.wrapped.Trsf())
-        return gp_GTrsf(self.wrapped.VectorialPart(), self.wrapped.TranslationPart())
+        return Matrix(gp_GTrsf(self.wrapped))
 
     def __getitem__(self, row_col: tuple[int, int]) -> float:
         """Provide Matrix[r, c] syntax for accessing individual values. The row
@@ -3105,7 +3090,7 @@ class Plane(metaclass=PlaneMeta):
         z_dir (Vector): z direction
         forward_transform (Matrix): forward location transformation matrix
         reverse_transform (Matrix): reverse location transformation matrix
-        wrapped (gp_Pln): the OCP plane object
+        wrapped (gp_Pln): the OCCT plane object
 
     Raises:
         ValueError: z_dir must be non null
@@ -3353,7 +3338,7 @@ class Plane(metaclass=PlaneMeta):
 
     @property
     def wrapped(self) -> gp_Pln:
-        """The OCP object"""
+        """The OCCT object"""
         return self._wrapped
 
     @staticmethod
