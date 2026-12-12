@@ -688,6 +688,39 @@ class BuildLineTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             JernArc((1, 0), (0, 1), 1, (5, 0))
 
+    def test_jern_arc_limit_direction(self):
+        # The limit crosses both candidate circles; the default is the shorter arc
+        limit = Axis((0, 0.25), (1, 1))
+        ccw_end = ((3 + sqrt(23)) / 8, (5 + sqrt(23)) / 8, 0)
+        cw_end = ((-5 - sqrt(7)) / 8, (-3 - sqrt(7)) / 8, 0)
+
+        shortest = JernArc((0, 0), (1, 0), 1, limit)
+        ccw = JernArc((0, 0), (1, 0), 1, limit, AngularDirection.COUNTER_CLOCKWISE)
+        cw = JernArc((0, 0), (1, 0), 1, limit, AngularDirection.CLOCKWISE)
+
+        self.assertAlmostEqual(shortest @ 1, ccw_end, 5)
+        self.assertAlmostEqual(ccw @ 1, ccw_end, 5)
+        self.assertAlmostEqual(ccw.center_point, (0, 1, 0), 5)
+        self.assertAlmostEqual(cw @ 1, cw_end, 5)
+        self.assertAlmostEqual(cw.center_point, (0, -1, 0), 5)
+        self.assertAlmostEqual(cw % 0, (1, 0, 0), 5)
+        self.assertGreater(cw.length, ccw.length)
+
+        # The direction is as seen on the builder's plane
+        with BuildLine(Plane.XZ) as xz_builder:
+            JernArc((0, 0), (1, 0), 1, limit, AngularDirection.CLOCKWISE)
+        self.assertAlmostEqual(xz_builder.line @ 1, (cw_end[0], 0, cw_end[1]), 5)
+
+    def test_jern_arc_limit_direction_errors(self):
+        # Only the counter clockwise arc reaches this limit
+        with self.assertRaisesRegex(ValueError, "doesn't intersect"):
+            JernArc(
+                (0, 0), (1, 0), 1, Axis((0, 1.5), (1, 0)), AngularDirection.CLOCKWISE
+            )
+        # The sign of a numeric size already sets the direction
+        with self.assertRaisesRegex(ValueError, "only be used with an arc limit"):
+            JernArc((0, 0), (1, 0), 1, 90, AngularDirection.CLOCKWISE)
+
     def test_jern_arc_negative_full_turn_direction(self):
         arc = JernArc((0, 0), (1, 0), 1, -360)
         self.assertAlmostEqual(arc.tangent_at(0), (1, 0, 0), 5)
