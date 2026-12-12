@@ -1031,7 +1031,6 @@ def _closed_up(wire: Wire) -> Wire:
     # each edge's curve as a B-spline, with what kind of curve it was
     loose = []
     for edge in edges:
-        first, last = BRep_Tool.Range_s(edge.wrapped)
         curve, first, last = BRep_Tool.Curve_s(edge.wrapped)
         spline = GeomConvert.CurveToBSplineCurve_s(
             Geom_TrimmedCurve(curve, first, last)

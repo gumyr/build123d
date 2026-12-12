@@ -666,7 +666,6 @@ def _extended_to(
 ) -> TopoDS_Edge | None:
     """``base`` extended along its own curve to take in ``extra``, if ``extra``
     lies on that curve and the two touch or overlap. See :meth:`Edge.merge`"""
-    first, last = BRep_Tool.Range_s(base.wrapped)
     curve, first, last = BRep_Tool.Curve_s(base.wrapped)
     if isinstance(curve, Geom_TrimmedCurve):
         curve = curve.BasisCurve()

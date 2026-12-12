@@ -1048,7 +1048,6 @@ class UVFrame:
             # the 3D curve is fitted, and ends within its tolerance of them;
             # over the range the edge got, which for a periodic pcurve the
             # kernel may have moved by whole periods
-            first, last = BRep_Tool.Range_s(edge)
             fitted, first, last = BRep_Tool.Curve_s(edge)
             for vertex, parameter in zip(ends, (first, last)):
                 vertices.cover(vertex, fitted.Value(parameter))
@@ -1295,7 +1294,6 @@ def _split_all(shape: Piece, cutter: Plane) -> list[Piece]:
 
 def _meets_itself(edge: Edge) -> bool:
     """Whether a uv-plane edge is closed: it ends where it starts"""
-    first, last = BRep_Tool.Range_s(edge.wrapped)
     curve, first, last = BRep_Tool.Curve_s(edge.wrapped)
     return curve.Value(first).Distance(curve.Value(last)) < 1e-9
 
@@ -1303,7 +1301,6 @@ def _meets_itself(edge: Edge) -> bool:
 def _halves(edge: Edge) -> list[Edge]:
     """An edge as two, each half its parameter range, in the direction of
     its curve"""
-    first, last = BRep_Tool.Range_s(edge.wrapped)
     curve, first, last = BRep_Tool.Curve_s(edge.wrapped)
     middle = (first + last) / 2
     return [

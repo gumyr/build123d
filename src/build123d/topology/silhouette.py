@@ -684,7 +684,6 @@ def curve_shadow(edge: Edge, plane: Plane, direction: Vector) -> list[Edge]:
             frame.from_local_coords(Vector(extent.min.X, 0, 0)),
             frame.from_local_coords(Vector(extent.max.X, 0, 0)),
         )
-    first, last = BRep_Tool.Range_s(edge.wrapped)
     edge_curve, first, last = BRep_Tool.Curve_s(edge.wrapped)
     # A straight edge lies on an endless line, whose shadow would be made
     # over the whole of it and lose every digit at the edge's own parameters
