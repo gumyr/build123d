@@ -2933,15 +2933,20 @@ class Edge(Mixin1D[TopoDS_Edge]):
           point1: VectorLike: that represents the first point
           point2: VectorLike: that represents the second point
 
+        Raises:
+          ValueError: the two points are the same
+
         Returns:
           A linear edge between the two provided points
 
         """
-        return cls(
-            BRepBuilderAPI_MakeEdge(
-                Vector(point1).to_pnt(), Vector(point2).to_pnt()
-            ).Edge()
-        )
+        start, end = Vector(point1), Vector(point2)
+        builder = BRepBuilderAPI_MakeEdge(start.to_pnt(), end.to_pnt())
+        if not builder.IsDone():
+            raise ValueError(
+                f"A line requires two different points, both are {tuple(start)}"
+            )
+        return cls(builder.Edge())
 
     @classmethod
     def make_mid_way(cls, first: Edge, second: Edge, middle: float = 0.5) -> Edge:

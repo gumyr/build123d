@@ -102,6 +102,22 @@ class TestFlattenSequence(unittest.TestCase):
             flatten_sequence("a", (1.0, 2.0, 3.0), "e"), ["a", (1.0, 2.0, 3.0), "e"]
         )
 
+    def test_list_points(self):
+        """A list of numbers is a point, as a tuple of numbers is"""
+        self.assertListEqual(flatten_sequence([0, -5], [0, 5]), [[0, -5], [0, 5]])
+        self.assertListEqual(
+            flatten_sequence("a", [(1, 2), [3, 4]], "e"), ["a", (1, 2), [3, 4], "e"]
+        )
+        # An empty list, or a list holding anything else, is a collection
+        self.assertListEqual(flatten_sequence([], [1, "a"]), [1, "a"])
+
+    def test_bare_number_is_not_a_point(self):
+        self.assertListEqual(flatten_sequence(1, [2, "a"]), [1, 2, "a"])
+        with self.assertRaisesRegex(ValueError, "5 is not a point"):
+            flatten_sequence((0, 0), 5, points=True)
+        with self.assertRaisesRegex(ValueError, "True is not a point"):
+            flatten_sequence([(0, 0), [True, 1]], points=True)
+
     def test_group_slice(self):
         with BuildSketch() as s3:
             Circle(55 / 2 + 3)
@@ -571,6 +587,12 @@ class TestCommonOperations(unittest.TestCase):
 
 
 class TestLocations(unittest.TestCase):
+    def test_list_points(self):
+        self.assertEqual(
+            Locations([1, 2], [3, 4, 5]).local_locations,
+            Locations((1, 2), (3, 4, 5)).local_locations,
+        )
+
     def test_location_list_product(self):
         """g1 * g2 composes two location lists as nesting g2 inside g1 does"""
         g1 = GridLocations(1, 1, 2, 2)

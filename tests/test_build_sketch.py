@@ -343,6 +343,12 @@ class TestBuildSketchObjects(unittest.TestCase):
         riri = Polygon(points_nervure, align=Align.NONE)
         self.assertEqual(len(riri.vertices()), 3)
 
+        # Points may be lists, but a number on its own is not a point
+        from_lists = Polygon([0, 0], [1, 0], [0, 1], align=Align.NONE)
+        self.assertAlmostEqual(from_lists.area, 0.5, 5)
+        with self.assertRaisesRegex(ValueError, "is not a point"):
+            Polygon(0, 1, 2)
+
     def test_rectangle(self):
         with BuildSketch() as test:
             r = Rectangle(20, 10)
@@ -747,6 +753,10 @@ class TestBuildSketchObjects(unittest.TestCase):
         self.assertAlmostEqual(test.sketch.area, 4.7391, 4)
         square = make_hull([(0, 0), (1, 0), Vertex(1, 1), Vector(0, 1)])
         self.assertAlmostEqual(square.area, 1, 5)
+        square = make_hull([[0, 0], [1, 0], [1, 1], [0, 1]])
+        self.assertAlmostEqual(square.area, 1, 5)
+        with self.assertRaisesRegex(ValueError, "is not a point"):
+            make_hull([(0, 0), (1, 0), 5])
         with self.assertRaises(ValueError):
             with BuildSketch():
                 make_hull()

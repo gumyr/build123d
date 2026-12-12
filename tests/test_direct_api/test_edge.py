@@ -252,6 +252,10 @@ class TestEdge(unittest.TestCase):
         with self.assertRaisesRegex(TypeError, "end must be a float or VectorLike"):
             line.trim(0.1, object())
 
+    def test_make_line_coincident_points(self):
+        with self.assertRaisesRegex(ValueError, "two different points"):
+            Edge.make_line((1, 0), [1])
+
     def test_make_spline_failure(self):
         builder = MagicMock()
         builder.IsDone.return_value = False

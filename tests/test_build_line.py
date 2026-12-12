@@ -927,6 +927,25 @@ class BuildLineTests(unittest.TestCase):
         self.assertAlmostEqual(test.wires()[0].length, 4)
         self.assertTrue(isinstance(p1, Wire))
 
+    def test_list_points(self):
+        """Points given as lists match points given as tuples"""
+        tuple_pts = [(0, -5), (2, 0), (0, 5)]
+        list_pts = [list(pnt) for pnt in tuple_pts]
+        for obj_type in [Bezier, Polyline, Spline, ThreePointArc]:
+            with self.subTest(obj_type=obj_type.__name__):
+                expected = obj_type(*tuple_pts)
+                for actual in [obj_type(*list_pts), obj_type(list_pts)]:
+                    self.assertAlmostEqual(actual.length, expected.length, 5)
+                    self.assertAlmostEqual(actual @ 1, expected @ 1, 5)
+        self.assertAlmostEqual(Line([0, 0], [1, 1]).length, sqrt(2), 5)
+
+    def test_bare_number_points(self):
+        """A number on its own is not a point"""
+        for obj_type in [Bezier, Line, Polyline, Spline]:
+            with self.subTest(obj_type=obj_type.__name__):
+                with self.assertRaisesRegex(ValueError, "is not a point"):
+                    obj_type(-5, 5)
+
     def test_polyline_with_list(self):
         """Test edge generation and close"""
         with BuildLine() as test:

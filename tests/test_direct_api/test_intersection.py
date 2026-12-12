@@ -746,7 +746,7 @@ def test_freecad(obj, target, expected, include_touched):
 # Issue tests
 t = Sketch() + GridLocations(5, 0, 2, 1) * Circle(2)
 s = Circle(10).face()
-l = Line(-20, 20).edge()
+l = Line((-20, 0), (20, 0)).edge()
 a = Rectangle(10, 10).face()
 b = (Plane.XZ * a).face()
 e1 = Edge.make_line((-1, 0), (1, 0))

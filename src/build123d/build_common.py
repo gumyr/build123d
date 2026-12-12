@@ -124,24 +124,47 @@ logger = logging.getLogger("build123d")
 
 
 def _is_point(obj):
-    """Identify points as tuples of numbers"""
-    return isinstance(obj, tuple) and all(
-        isinstance(item, (int, float)) for item in obj
+    """Identify points as tuples or lists of numbers"""
+    if isinstance(obj, tuple):
+        return all(isinstance(item, (int, float)) for item in obj)
+    return (
+        isinstance(obj, list)
+        and bool(obj)
+        and all(
+            isinstance(item, (int, float)) and not isinstance(item, bool)
+            for item in obj
+        )
     )
 
 
 T = TypeVar("T", Any, list[Any])
 
 
-def flatten_sequence(*obj: T) -> ShapeList[Any]:
-    """Convert a sequence of object potentially containing iterables into a flat list"""
+def flatten_sequence(*obj: T, points: bool = False) -> ShapeList[Any]:
+    """Convert a sequence of object potentially containing iterables into a flat list
+
+    A tuple or list of numbers is a point and is kept whole.
+
+    Args:
+        obj: objects to flatten
+        points (bool, optional): the objects are points, so a number on its own
+            is an error. Defaults to False.
+
+    Raises:
+        ValueError: a number on its own where a point is required
+    """
 
     flat_list: ShapeList[Any] = ShapeList()
     for item in obj:
         # Note: an Iterable can't be used here as it will match with Vector & Vertex
         # and break them into a list of floats. Iterators are safe to consume.
         if isinstance(item, (list, tuple, set, Iterator)) and not _is_point(item):
-            flat_list.extend(flatten_sequence(*item))
+            flat_list.extend(flatten_sequence(*item, points=points))
+        elif points and isinstance(item, (int, float)):
+            raise ValueError(
+                f"{item} is not a point, a point is a tuple or list of coordinates"
+                f" such as ({item}, 0)"
+            )
         else:
             flat_list.append(item)
 
@@ -1518,7 +1541,7 @@ class Locations(LocationList):
                 local_locations.append(Location(point))
             elif isinstance(point, Vertex):
                 local_locations.append(Location(Vector(point)))
-            elif isinstance(point, tuple):
+            elif isinstance(point, (tuple, list)):
                 local_locations.append(Location(Vector(point)))
             elif isinstance(point, Plane):
                 local_locations.append(Location(point))

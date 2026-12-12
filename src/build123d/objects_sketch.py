@@ -198,7 +198,7 @@ class Polygon(BaseSketchObject):
         mode: Mode = Mode.ADD,
     ):
 
-        flattened_pts = flatten_sequence(*pts)
+        flattened_pts = flatten_sequence(*pts, points=True)
         self.pts = flattened_pts
         self.align = tuplify(align, 2)
 

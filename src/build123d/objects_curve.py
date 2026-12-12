@@ -334,7 +334,7 @@ class Bezier(BaseEdgeObject):
         mode: Mode = Mode.ADD,
     ):
 
-        cntl_pnt_list = flatten_sequence(*cntl_pnts)
+        cntl_pnt_list = flatten_sequence(*cntl_pnts, points=True)
         polls = _localize(*cntl_pnt_list)
         curve = Edge.make_bezier(*polls, weights=weights)
 
@@ -1640,7 +1640,7 @@ class FilletPolyline(BaseLineObject):
         mode: Mode = Mode.ADD,
     ):
 
-        points = flatten_sequence(*pts)
+        points = flatten_sequence(*pts, points=True)
 
         # Handle user closed polylines
         if (Vector(points[0]) - Vector(points[-1])).length < TOLERANCE:
@@ -1914,7 +1914,7 @@ class Line(BaseEdgeObject):
     _applies_to = [BuildLine._tag]
 
     def __init__(self, *pts: VectorLike | Iterable[VectorLike], mode: Mode = Mode.ADD):
-        points = flatten_sequence(*pts)
+        points = flatten_sequence(*pts, points=True)
         if len(points) != 2:
             raise ValueError("Line requires two pts")
 
@@ -2092,7 +2092,7 @@ class Polyline(BaseLineObject):
         mode: Mode = Mode.ADD,
     ):
 
-        points = flatten_sequence(*pts)
+        points = flatten_sequence(*pts, points=True)
         if len(points) < 2:
             raise ValueError("Polyline requires two or more pts")
 
@@ -2223,7 +2223,7 @@ class Spline(BaseEdgeObject):
         periodic: bool = False,
         mode: Mode = Mode.ADD,
     ):
-        points = flatten_sequence(*pts)
+        points = flatten_sequence(*pts, points=True)
 
         spline_pts = _localize(*points)
 
@@ -2278,7 +2278,7 @@ class TangentArc(BaseEdgeObject):
         tangent_from_first: bool = True,
         mode: Mode = Mode.ADD,
     ):
-        points = flatten_sequence(*pts)
+        points = flatten_sequence(*pts, points=True)
 
         if len(points) != 2:
             raise ValueError("tangent_arc requires two points")
@@ -2310,7 +2310,7 @@ class ThreePointArc(BaseEdgeObject):
 
     def __init__(self, *pts: VectorLike | Iterable[VectorLike], mode: Mode = Mode.ADD):
 
-        points = flatten_sequence(*pts)
+        points = flatten_sequence(*pts, points=True)
         if len(points) != 3:
             raise ValueError("ThreePointArc requires three points")
         points_localized = _localize(*points)
