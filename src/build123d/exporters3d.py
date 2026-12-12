@@ -380,7 +380,7 @@ def export_gltf(
     # up coordinate system
     # https://registry.khronos.org/glTF/specs/2.0/glTF-2.0.html#coordinate-system-and-units
     original_location = to_export.location
-    to_export.location *= Location((0, 0, 0), (1, 0, 0), -90)
+    to_export.location = Location((0, 0, 0), (1, 0, 0), -90) * original_location
 
     # Tessellate the object(s)
     node: Shape
