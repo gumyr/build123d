@@ -92,7 +92,7 @@ def tracked_subshapes(shapes: Iterable[TopoDS_Shape]) -> list[TopoDS_Shape]:
             continue
         for shape_type in TRACKED_TYPES:
             TopExp.MapShapes_s(shape, shape_type, found)
-    return [found(i + 1) for i in range(found.Extent())]
+    return list(found)
 
 
 class ShapeHistory:

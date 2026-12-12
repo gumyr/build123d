@@ -91,6 +91,7 @@ from typing import Literal
 from uuid import UUID
 
 import nanocct.TopAbs as ta
+import numpy as np
 from lib3mf import Lib3MF
 from nanocct.BRepBuilderAPI import (
     BRepBuilderAPI_Copy,
@@ -307,9 +308,10 @@ class Mesher:
             if not facet:
                 continue
             facet_reversed = facet.wrapped.Orientation() == ta.TopAbs_REVERSED
-            order = [1, 3, 2] if facet_reversed else [1, 2, 3]
-            for tri in poly_triangulation.Triangles():
-                triangles.append([tri.Value(i) + offset - 1 for i in order])
+            corners = np.array(poly_triangulation.InternalTriangles()) + (offset - 1)
+            if facet_reversed:
+                corners = corners[:, [0, 2, 1]]
+            triangles.extend(corners.tolist())
             offset += node_count
         return ocp_mesh_vertices, triangles, skipped
 

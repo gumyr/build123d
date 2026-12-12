@@ -231,8 +231,7 @@ def import_step(filename: PathLike | str | bytes) -> Compound:
             shape_tool.GetComponents_s(parent_tdf_label, sub_tdf_labels)
 
         sub_shapes: list[Shape] = []
-        for i in range(sub_tdf_labels.Length()):
-            sub_tdf_label = sub_tdf_labels.Value(i + 1)
+        for sub_tdf_label in sub_tdf_labels:
             if shape_tool.IsReference_s(sub_tdf_label):
                 ref_tdf_label = TDF_Label()
                 shape_tool.GetReferredShape_s(sub_tdf_label, ref_tdf_label)

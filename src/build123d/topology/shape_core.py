@@ -648,9 +648,9 @@ class Shape(NodeMixin, Generic[TOPODS]):
 
             # Iterate over the edges in the map and checks if each edge is non-degenerate and has
             # exactly two faces associated with it.
-            for i in range(shape_map.Extent()):
+            for key, faces in shape_map.items():
                 # Access each edge in the map sequentially
-                edge = TopoDS.Edge(shape_map.FindKey(i + 1))
+                edge = TopoDS.Edge(key)
 
                 # A degenerate edge, such as the pole of a sphere or the apex of a
                 # cone, has no length and belongs to one face only, so it is skipped.
@@ -660,7 +660,7 @@ class Shape(NodeMixin, Generic[TOPODS]):
                 # Check if the current edge has exactly two faces associated with it. If not,
                 # it means the edge is not shared by exactly two faces, indicating that the
                 # shape is not manifold.
-                if shape_map.FindFromIndex(i + 1).Extent() != 2:
+                if faces.Extent() != 2:
                     return False
 
             # In a closed shell each edge is used once in each direction; faces
@@ -2796,23 +2796,11 @@ class Shape(NodeMixin, Generic[TOPODS]):
                     poly.Node(i).Transformed(trsf) for i in range(1, poly.NbNodes() + 1)
                 )
             ]
-            # add triangles
-            triangles += [
-                (
-                    (
-                        t.Value(1) + offset - 1,
-                        t.Value(3) + offset - 1,
-                        t.Value(2) + offset - 1,
-                    )
-                    if reverse
-                    else (
-                        t.Value(1) + offset - 1,
-                        t.Value(2) + offset - 1,
-                        t.Value(3) + offset - 1,
-                    )
-                )
-                for t in poly.Triangles()
-            ]
+            # add triangles, wound the other way on a reversed face
+            corners = np.array(poly.InternalTriangles()) + (offset - 1)
+            if reverse:
+                corners = corners[:, [0, 2, 1]]
+            triangles.extend((a, b, c) for a, b, c in corners.tolist())
 
             offset += poly.NbNodes()
 
@@ -2900,34 +2888,29 @@ class Shape(NodeMixin, Generic[TOPODS]):
             )
             trans = np.array([tr.X(), tr.Y(), tr.Z()])
 
-            # Vertices — bulk extract via MapNodeArray + numpy transform
-            node_arr = poly.MapNodeArray()
-            coords = np.empty((nb_nodes, 3))
-            for i in range(1, nb_nodes + 1):
-                p = node_arr.Value(i)
-                coords[i - 1] = (p.X(), p.Y(), p.Z())
+            # Vertices — the node array as numpy + numpy transform
+            coords = np.array(poly.InternalNodes(), dtype=np.float64)
             transformed = coords @ rot.T + trans
             all_vertices.extend(Vector(row[0], row[1], row[2]) for row in transformed)
 
-            # Normals — bulk extract + numpy rotate (no translation)
+            # Normals — the normal array as numpy + numpy rotate (no translation).
+            # They are stored in single precision, so each is made unit length
+            # here, summing the squares in the order the kernel does.
             if not poly.HasNormals():
                 poly.ComputeNormals()
-            norm_coords = np.empty((nb_nodes, 3))
-            for i in range(1, nb_nodes + 1):
-                d = poly.Normal(i)
-                norm_coords[i - 1] = (d.X(), d.Y(), d.Z())
+            raw = np.array(poly.InternalNormals(), dtype=np.float64).reshape(-1, 3)
+            lengths = np.sqrt(
+                raw[:, 0] * raw[:, 0] + raw[:, 1] * raw[:, 1] + raw[:, 2] * raw[:, 2]
+            )
+            norm_coords = raw / lengths[:, None]
             rotated_normals = norm_coords @ rot.T * reverse_factor
             all_normals.extend(
                 Vector(row[0], row[1], row[2]) for row in rotated_normals
             )
 
-            # UV coordinates — bulk extract via MapUVNodeArray + numpy normalize
+            # UV coordinates — the UV node array as numpy + numpy normalize
             if poly.HasUVNodes():
-                uv_arr = poly.MapUVNodeArray()
-                uv_raw = np.empty((nb_nodes, 2))
-                for i in range(1, nb_nodes + 1):
-                    uv_pnt = uv_arr.Value(i)
-                    uv_raw[i - 1] = (uv_pnt.X(), uv_pnt.Y())
+                uv_raw = np.array(poly.InternalUVNodes(), dtype=np.float64)
 
                 uv_min = uv_raw.min(axis=0)
                 uv_max = uv_raw.max(axis=0)
@@ -2987,14 +2970,11 @@ class Shape(NodeMixin, Generic[TOPODS]):
                     }
                 )
 
-            # Triangles
-            for t in poly.Triangles():
-                n1, n2, n3 = t.Value(1), t.Value(2), t.Value(3)
-                if is_reversed:
-                    n1, n2 = n2, n1
-                all_triangles.append(
-                    (n1 + offset - 1, n2 + offset - 1, n3 + offset - 1)
-                )
+            # Triangles, wound the other way on a reversed face
+            corners = np.array(poly.InternalTriangles()) + (offset - 1)
+            if is_reversed:
+                corners = corners[:, [1, 0, 2]]
+            all_triangles.extend((a, b, c) for a, b, c in corners.tolist())
 
             offset += nb_nodes
 
@@ -3710,8 +3690,8 @@ def topo_distance_to(
             vertex_edge_map,
         )
 
-        for index in range(vertex_edge_map.Extent()):
-            vertex_wrapped = TopoDS.Vertex(vertex_edge_map.FindKey(index + 1))
+        for vertex_key in vertex_edge_map:
+            vertex_wrapped = TopoDS.Vertex(vertex_key)
             vertex_peer = peer_lookup.get(shape_hasher(vertex_wrapped))
             if vertex_peer is None:
                 continue
@@ -3740,8 +3720,7 @@ def topo_distance_to(
         peer_connectors: dict[Shape, list[TopoDS_Shape]] = {peer: [] for peer in peers}
         connector_to_peers: dict[TopoDS_Shape, list[Shape]] = {}
 
-        for index in range(connector_peer_map.Extent()):
-            connector = connector_peer_map.FindKey(index + 1)
+        for connector in connector_peer_map:
             connected_peers = []
             for peer_wrapped in list(connector_peer_map.FindFromKey(connector)):
                 peer = peer_lookup.get(shape_hasher(peer_wrapped))

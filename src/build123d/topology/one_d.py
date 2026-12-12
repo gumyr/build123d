@@ -4516,8 +4516,8 @@ class Wire(Mixin1D[TopoDS_Wire]):
         wires_out = ShapeAnalysis_FreeBounds.ConnectEdgesToWires_s(edges_in, tol, False)
 
         wires = ShapeList()
-        for i in range(wires_out.Length()):
-            wires.append(Wire(tcast(TopoDS_Wire, downcast(wires_out.Value(i + 1)))))
+        for wire_out in wires_out:
+            wires.append(Wire(tcast(TopoDS_Wire, downcast(wire_out))))
 
         return wires
 
@@ -5597,9 +5597,9 @@ def edges_to_wires(edges: Iterable[Edge], tol: float = 1e-6) -> ShapeList[Wire]:
     wires_out = ShapeAnalysis_FreeBounds.ConnectEdgesToWires_s(edges_in, tol, False)
 
     wires: ShapeList[Wire] = ShapeList()
-    for i in range(wires_out.Length()):
-        # wires.append(Wire(downcast(wires_out.Value(i + 1))))
-        wires.append(Wire(TopoDS.Wire(wires_out.Value(i + 1))))
+    for wire_out in wires_out:
+        # wires.append(Wire(downcast(wire_out)))
+        wires.append(Wire(TopoDS.Wire(wire_out)))
 
     return wires
 
@@ -5797,10 +5797,7 @@ def topo_explore_connected_faces(
 
     # Find the parent's own copy of the edge - the map keys on TShape and
     # Location, so a moved edge isn't found by Contains
-    parent_edge = find_same_topods(
-        edge.wrapped,
-        (edge_face_map.FindKey(i + 1) for i in range(edge_face_map.Extent())),
-    )
+    parent_edge = find_same_topods(edge.wrapped, edge_face_map)
     if parent_edge is None:
         return []
     relocation = relocation_between(parent_edge, edge.wrapped)
@@ -5809,10 +5806,7 @@ def topo_explore_connected_faces(
     unique_face_map = NCollection_IndexedMap[TopoDS_Shape, TopTools_ShapeMapHasher]()
     for face in list(edge_face_map.FindFromKey(parent_edge)):
         unique_face_map.Add(face)
-    return [
-        TopoDS.Face(unique_face_map(i + 1).Moved(relocation))
-        for i in range(unique_face_map.Extent())
-    ]
+    return [TopoDS.Face(face.Moved(relocation)) for face in unique_face_map]
 
 
 Shape.register_shape_constructor(ta.TopAbs_EDGE, Edge)

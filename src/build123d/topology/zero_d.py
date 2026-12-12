@@ -323,7 +323,7 @@ class Vertex(Shape[TopoDS_Vertex]):
         )
         own = find_same_topods(
             self.wrapped,
-            (vertex_edge_map.FindKey(i + 1) for i in range(vertex_edge_map.Extent())),
+            vertex_edge_map,
         )
         if own is None:
             raise ValueError("this vertex is not part of its topo_parent")

@@ -835,15 +835,8 @@ class ExportDXF(Export2D):
 
         order = spline.Degree() + 1
         knots = list(spline.KnotSequence())
-        # read the poles by index
-        poles = [
-            self._convert_point(spline.Pole(i)) for i in range(1, spline.NbPoles() + 1)
-        ]
-        weights = (
-            [spline.Weight(i) for i in range(1, spline.NbPoles() + 1)]
-            if spline.IsRational()
-            else None
-        )
+        poles = [self._convert_point(pole) for pole in spline.Poles()]
+        weights = list(spline.Weights()) if spline.IsRational() else None
 
         if spline.IsPeriodic():
             pad = spline.NbKnots() - spline.LastUKnotIndex()
@@ -1449,10 +1442,7 @@ class ExportSVG(Export2D):
         )
 
         def make_segment(bezier: Geom_BezierCurve, reverse: bool) -> PathSegment:
-            # read the poles by index
-            p = [
-                self._path_point(bezier.Pole(i)) for i in range(1, bezier.NbPoles() + 1)
-            ]
+            p = [self._path_point(pole) for pole in bezier.Poles()]
             if reverse:
                 p.reverse()
             if len(p) == 2:

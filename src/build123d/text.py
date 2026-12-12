@@ -95,7 +95,7 @@ class FontManager:
         # Check if OCCT manager is already initialized. "singleline" alias is canary
         aliases = NCollection_Sequence[TCollection_HAsciiString]()
         self.manager.GetAllAliases(aliases)
-        aliases = [aliases.Value(i).ToCString() for i in range(1, aliases.Length() + 1)]
+        aliases = [alias.ToCString() for alias in aliases]
 
         if "singleline" not in aliases:
             if platform.system() == "Windows":  # pragma: no cover
