@@ -105,3 +105,5 @@ See also
 
 * :ref:`Bend <sheet_metal_bend>` for a single fold along a line.
 * :ref:`Flange <sheet_metal_flange>` for a wall off a rim without the step.
+* :ref:`Corner fill <sheet_metal_corner_fill>` closes the corner that jogs off
+  neighbouring walls leave open.

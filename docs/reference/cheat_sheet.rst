@@ -130,6 +130,7 @@ Cheat Sheet
 
             | :func:`~operations_sheet.bend`
             | :func:`~operations_sheet.bend_relief`
+            | :func:`~operations_sheet.corner_fill`
             | :func:`~operations_sheet.corner_relief`
             | :func:`~operations_sheet.flange`
             | :func:`~operations_sheet.hem`

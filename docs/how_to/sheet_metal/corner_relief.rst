@@ -187,5 +187,7 @@ See also
   the sheet without meeting a second bend: one fold line runs through the
   site instead of two.
 * :ref:`Miter <sheet_metal_miter>` closes a corner where relief opens it.
+* :ref:`Corner fill <sheet_metal_corner_fill>` closes the corner again above
+  the flanges, where a jog or a second flange has opened it.
 * :ref:`Flange <sheet_metal_flange>` gaps are what leave the corner open in
   the first place.
