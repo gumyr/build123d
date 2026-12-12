@@ -27,6 +27,8 @@ license:
 """
 
 from __future__ import annotations
+
+import warnings
 from typing import Any, cast
 
 from collections.abc import Callable, Iterable
@@ -36,7 +38,7 @@ from typing_extensions import deprecated
 
 from build123d.build_enums import GeomType, Hit, Mode, Until, Kind, Side
 from build123d.build_part import BuildPart
-from build123d.geometry import Axis, Plane, Vector, VectorLike
+from build123d.geometry import TOLERANCE, Axis, Plane, Vector, VectorLike
 from build123d.sheet_utils import SheetMetalParameters, material_offsets
 from build123d.topology import (
     ShapeHistory,
@@ -138,7 +140,12 @@ def extrude(
         to_extrude (Union[Face, Sketch], optional): object to extrude. Defaults to None.
         amount (float, optional): distance to extrude, sign controls direction. Defaults to None.
         dir (VectorLike, optional): direction. Defaults to None.
-        until (Until, optional): extrude limit. Defaults to None.
+        until (Until, optional): extrude limit. NEXT, LAST, PREVIOUS and FIRST stop
+            at a surface of the target. THROUGH_ALL extrudes to the far end of the
+            target in the extrude direction, which is the normal of the face unless
+            dir is given. When the target doesn't extend that way, as with a
+            sketch on a face looking out of the part, nothing is extruded and a
+            warning is given. Defaults to None.
         target (Shape, optional): extrude until target. Defaults to None.
         both (bool, optional): extrude in both directions. Defaults to False.
         taper (float, optional): taper angle in degrees. A positive angle narrows
@@ -209,25 +216,10 @@ def extrude(
     )
 
     for face, plane in zip(to_extrude_faces, face_planes):
+        solid_count = len(new_solids)
         for direction in [1, -1] if both else [1]:
-            if amount is not None:
-                if taper == 0:
-                    new_solids.append(
-                        Solid.extrude(
-                            face,
-                            direction=plane.z_dir * amount * direction,
-                        )
-                    )
-                else:
-                    new_solids.append(
-                        Solid.extrude_taper(
-                            face,
-                            direction=plane.z_dir * amount * direction,
-                            taper=taper,
-                        )
-                    )
-
-            else:
+            distance = amount
+            if distance is None:
                 if until is None:
                     raise ValueError("Either amount or until must be provided")
                 if target is None:
@@ -239,15 +231,48 @@ def extrude(
                 if not target_object:
                     raise ValueError("No target object provided")
 
+                if until != Until.THROUGH_ALL:
+                    new_solids.append(
+                        Solid.extrude_until(
+                            face,
+                            target=target_object,
+                            direction=plane.z_dir * direction,
+                            until=until,
+                            taper=taper,
+                        )
+                    )
+                    continue
+
+                # From the back of the face to the far end of the target
+                ahead = Plane(face.center(), z_dir=plane.z_dir * direction)
+                distance = (
+                    ahead.to_local_coords(target_object).bounding_box().max.Z
+                    - ahead.to_local_coords(face).bounding_box().min.Z
+                )
+                if distance <= TOLERANCE:
+                    continue
+
+            if taper == 0:
                 new_solids.append(
-                    Solid.extrude_until(
+                    Solid.extrude(
                         face,
-                        target=target_object,
-                        direction=plane.z_dir * direction,
-                        until=until,
+                        direction=plane.z_dir * distance * direction,
+                    )
+                )
+            else:
+                new_solids.append(
+                    Solid.extrude_taper(
+                        face,
+                        direction=plane.z_dir * distance * direction,
                         taper=taper,
                     )
                 )
+        if len(new_solids) == solid_count:
+            warnings.warn(
+                "Nothing extruded: the target doesn't extend past the face in the "
+                "extrude direction, set dir to extrude the other way",
+                stacklevel=2,
+            )
 
     if both and len(new_solids) > 1:
         fused_solids = new_solids.pop().fuse(*new_solids)

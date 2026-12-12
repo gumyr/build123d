@@ -542,6 +542,60 @@ class TestExtrude(unittest.TestCase):
             extrude(until=Until.NEXT)
         self.assertAlmostEqual(test.part.volume, 10**3 - 8**3 + 1**2 * 8, 5)
 
+    def test_extrude_through_all(self):
+        # A through slot stays through when the thickness changes
+        for thickness in (5, 12):
+            with BuildPart() as plate:
+                Box(100, 60, thickness)
+                with BuildSketch(plate.faces().sort_by(Axis.Z)[-1]):
+                    Rectangle(30, 8)
+                extrude(until=Until.THROUGH_ALL, dir=(0, 0, -1), mode=Mode.SUBTRACT)
+            self.assertAlmostEqual(
+                plate.part.volume, (100 * 60 - 30 * 8) * thickness, 5
+            )
+
+        # A tilted profile: its trailing edge reaches the far side of the target
+        plate = Box(40, 40, 10)
+        tilted = Plane((0, 0, 8), z_dir=(0, 1, 1)) * Rectangle(6, 6)
+        cut = extrude(tilted, dir=(0, 0, -1), until=Until.THROUGH_ALL, target=plate)
+        self.assertAlmostEqual(
+            cut.faces().sort_by(Axis.Z)[0].bounding_box().max.Z, -5, 5
+        )
+        self.assertAlmostEqual(cut.bounding_box().max.Z, tilted.bounding_box().max.Z, 5)
+
+        # From inside the part, both ways
+        with BuildPart() as block:
+            Box(20, 20, 20)
+            with BuildSketch(Plane.XY.offset(3)):
+                Circle(2)
+            extrude(until=Until.THROUGH_ALL, both=True, mode=Mode.SUBTRACT)
+        self.assertAlmostEqual(block.part.volume, 20**3 - pi * 2**2 * 20, 3)
+
+    def test_extrude_through_all_nothing_ahead(self):
+        # A sketch on a face looks out of the part: nothing lies that way
+        with BuildPart() as plate:
+            Box(10, 10, 10)
+            with BuildSketch(plate.faces().sort_by(Axis.Z)[-1]):
+                Rectangle(2, 2)
+            with self.assertWarnsRegex(UserWarning, "Nothing extruded"):
+                nothing = extrude(until=Until.THROUGH_ALL, mode=Mode.SUBTRACT)
+        self.assertFalse(nothing)
+        self.assertAlmostEqual(plate.part.volume, 10**3, 5)
+
+        # With both, the direction into the part is enough
+        with BuildPart() as plate:
+            Box(10, 10, 10)
+            with BuildSketch(plate.faces().sort_by(Axis.Z)[-1]):
+                Rectangle(2, 2)
+            extrude(until=Until.THROUGH_ALL, both=True, mode=Mode.SUBTRACT)
+        self.assertAlmostEqual(plate.part.volume, 10**3 - 2 * 2 * 10, 5)
+
+        # Not a surface to stop at
+        with self.assertRaises(ValueError):
+            Solid.extrude_until(
+                Face.make_rect(1, 1), Box(1, 1, 1), (0, 0, 1), Until.THROUGH_ALL
+            )
+
     def test_extrude_until2(self):
         target = Box(10, 5, 5) - Pos(X=2.5) * Cylinder(0.5, 5)
         pln = Plane((7, 0, 7), z_dir=(-1, 0, -1))

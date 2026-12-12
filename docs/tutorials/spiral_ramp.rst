@@ -291,10 +291,12 @@ extrusion has to be cut by a surface that is not flat.
 
 .. note::
 
-    :class:`~build_enums.Until` has four values, and two of them look the
+    :class:`~build_enums.Until` has five values, and two of them look the
     other way. ``NEXT`` and ``LAST`` are the first and the last surface met
     *along* the direction of the extrusion. ``PREVIOUS`` and ``FIRST`` are
     the first and the last surface met going *backward* from the sketch.
+    ``THROUGH_ALL`` stops at no surface: it carries on to the far end of
+    the target, for a cut that has to go all the way through.
     The ramp is above the footprint, so only ``NEXT`` and ``LAST`` find it,
     and ``LAST`` would carry the base up through the ramp to its top.
 

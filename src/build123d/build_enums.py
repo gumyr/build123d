@@ -642,6 +642,7 @@ class Until(Enum):
     LAST = auto()
     PREVIOUS = auto()
     FIRST = auto()
+    THROUGH_ALL = auto()
 
     def __repr__(self):
         return f"<{self.__class__.__name__}.{self.name}>"

@@ -1522,6 +1522,9 @@ class Solid(Mixin3D[TopoDS_Solid]):
         When ``Until.PREVIOUS`` or ``Until.FIRST`` are used, the extrusion
         direction is automatically inverted before execution.
 
+        ``Until.THROUGH_ALL`` names no surface to stop at and isn't accepted
+        here; it is a distance, worked out by the ``extrude`` operation.
+
         The surface reached is the nearest surface of the target along the
         direction from every point of the profile: the faces of the target,
         with the steps between the ones that look back at the profile closed
@@ -1556,6 +1559,7 @@ class Solid(Mixin3D[TopoDS_Solid]):
             ValueError: If the provided profile does not intersect the target,
                 or the target only touches the extrusion and no surface of it
                 cuts the extrusion.
+            ValueError: until is Until.THROUGH_ALL
             RuntimeError: The tapered extrusion could not be built, as when the
                 taper collapses the profile before it reaches the target.
 
@@ -1565,6 +1569,8 @@ class Solid(Mixin3D[TopoDS_Solid]):
             material, stops each part at its own surface, and the parts come
             back as a Compound when they do not join.
         """
+        if until == Until.THROUGH_ALL:
+            raise ValueError("Until.THROUGH_ALL has no surface to stop at, use extrude")
         direction = Vector(direction)
         if until in [Until.PREVIOUS, Until.FIRST]:
             direction *= -1
