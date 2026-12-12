@@ -32,6 +32,7 @@ import re
 import sys
 import unittest
 from datetime import datetime
+from itertools import product
 from pathlib import Path
 from tempfile import TemporaryFile
 from typing import Optional
@@ -42,8 +43,10 @@ import pytest
 import requests
 from nanocct.Standard import Standard_Failure
 from nanocct.XCAFApp import XCAFApp_Application
+from scipy.spatial.transform import Rotation as scipy_Rotation
 
 from build123d.build_common import GridLocations
+from build123d.build_constants import M
 from build123d.build_enums import Unit
 from build123d.build_line import BuildLine
 from build123d.build_sketch import BuildSketch
@@ -55,7 +58,7 @@ from build123d.exporters3d import (
     export_stl,
     export_to_pcbway,
 )
-from build123d.geometry import Color, Pos, Vector, VectorLike
+from build123d.geometry import Color, Location, Pos, Rot, Vector, VectorLike
 from build123d.objects_curve import Line
 from build123d.objects_part import Box, Cone, Cylinder, Sphere
 from build123d.objects_sketch import Circle, Rectangle
@@ -405,6 +408,45 @@ class TestExportGltf(DirectApiTestCase):
         gltf_json = json.loads(gltf_json_str)
         self.assertEqual(gltf_json["meshes"][0]["name"], box.label)
         self.assertEqual(gltf_json["nodes"][0]["name"], box.label)
+
+    def test_export_gltf_located(self):
+        """A located shape is exported where its location puts it"""
+        box = Box(1, 2, 3)
+        for location in (
+            Pos(0, 0, 10),
+            Rot(Z=90),
+            Location((4, 5, 6), (10, 20, 30)),
+        ):
+            with self.subTest(location=location):
+                located = location * box
+                path = self.tmp_path / "located.gltf"
+                self.assertTrue(export_gltf(located, path))
+                self.assertEqual(located.location, location)
+                with open(path, "r") as file:
+                    gltf = json.load(file)
+
+                node = gltf["nodes"][0]
+                corners = [
+                    corner
+                    for accessor in gltf["accessors"]
+                    if accessor["type"] == "VEC3" and "min" in accessor
+                    for corner in product(*zip(accessor["min"], accessor["max"]))
+                ]
+                turn = scipy_Rotation.from_quat(node.get("rotation", (0, 0, 0, 1)))
+                world = turn.apply(corners) + node.get("translation", (0, 0, 0))
+
+                # glTF is in meters with +Y up: (x, y, z) -> (x, z, -y)
+                bbox = located.bounding_box()
+                self.assertTupleAlmostEquals(
+                    tuple(world.min(axis=0) * M),
+                    (bbox.min.X, bbox.min.Z, -bbox.max.Y),
+                    5,
+                )
+                self.assertTupleAlmostEquals(
+                    tuple(world.max(axis=0) * M),
+                    (bbox.max.X, bbox.max.Z, -bbox.min.Y),
+                    5,
+                )
 
     # def test_export_gltf_error(self):
     #     box = Box(1, 1, 1).locate(Pos(-1, -2, -3))
