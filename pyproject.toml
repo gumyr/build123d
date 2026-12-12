@@ -14,7 +14,7 @@ authors = [
 ]
 description = "A python CAD programming library"
 readme = "README.md"
-requires-python = ">= 3.11, < 3.15"
+requires-python = ">= 3.12"
 keywords = [
     "3d models",
     "3d printing",
@@ -33,7 +33,7 @@ classifiers = [
 ]
 
 dependencies = [
-    "cadquery-ocp-novtk >= 8.0, < 8.1",
+    "nanocct >= 8.0.2.1, < 8.1",
     "typing_extensions >= 4.16.0, < 5",
     "numpy >= 2, < 3",
     "svgpathtools >= 1.5.1, < 2",
@@ -41,10 +41,9 @@ dependencies = [
     "ezdxf >= 1.1.0, < 2",
     "fonttools >= 4.39.0, < 5",
     "ipython >= 8.0.0, < 10",
-    "ocpsvg >= 0.7, < 0.8",
-    "ocp_gordon >= 0.3.1, < 0.4",
+    "ocpsvg >= 0.8, < 0.9",
+    "ocp_gordon >= 0.4.0, < 0.5",
     "trianglesolver",
-    "sympy",
     "scipy",
     "webcolors ~= 24.8.0",
     "requests >= 2.32, < 3",
@@ -59,9 +58,9 @@ dependencies = [
 ]
 
 [project.urls]
-"Homepage" = "https://github.com/gumyr/build123d"
+"Homepage" = "https://github.com/build123d/build123d"
 "Documentation" = "https://build123d.readthedocs.io/en/latest/index.html"
-"Bug Tracker" = "https://github.com/gumyr/build123d/issues"
+"Bug Tracker" = "https://github.com/build123d/build123d/issues"
 "Citation" = "https://doi.org/10.5281/zenodo.14872323"
 
 [project.optional-dependencies]
@@ -84,10 +83,9 @@ development = [
     "wheel",
 ]
 
-# typing stubs for the OCP CAD kernel
-stubs = [
-    "cadquery-ocp-stubs >= 8.0, < 8.1",
-]
+# nanocct ships its own type information, so there is nothing to install;
+# the extra is kept so that "build123d[stubs]" still resolves
+stubs = []
 
 # dependencies to build the docs
 docs = [
@@ -117,7 +115,7 @@ exclude = ["build123d._dev"]
 write_to = "src/build123d/_version.py"
 
 [tool.black]
-target-version = ["py311", "py312", "py313", "py314"]
+target-version = ["py312", "py313", "py314", "py315"]
 line-length = 88
 
 [tool.coverage.run]

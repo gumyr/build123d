@@ -30,8 +30,8 @@ import pickle
 import tempfile
 import unittest
 
-from OCP.BRepAlgoAPI import BRepAlgoAPI_Common
-from OCP.TopoDS import TopoDS_Compound
+from nanocct.BRepAlgoAPI import BRepAlgoAPI_Common
+from nanocct.TopoDS import TopoDS_Compound
 
 from build123d.build_enums import Keep, Mode
 from build123d.build_line import BuildLine
@@ -47,6 +47,7 @@ from build123d.operations_generic import (
     mirror,
     offset,
     project,
+    project_to_plane,
     scale,
     split,
     sweep,
@@ -445,6 +446,7 @@ class TestEmptyShapeOperations(unittest.TestCase):
             ("scale", lambda: scale(Part(), 2), Part),
             ("split", lambda: split(Part(), Plane.XY), Part),
             ("project", lambda: project(Face(), Plane.XY), Sketch),
+            ("project_to_plane", lambda: project_to_plane(Face(), Plane.XY), Sketch),
             ("section", lambda: section(Part(), Plane.XY), Sketch),
             ("thicken", lambda: thicken(Sketch(), 1), Part),
             ("sweep", lambda: sweep(Sketch(), line), Part),

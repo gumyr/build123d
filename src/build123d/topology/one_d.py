@@ -54,24 +54,23 @@ from __future__ import annotations
 import copy
 import warnings
 from bisect import bisect_right
-from collections.abc import Iterable, Sequence
+from collections.abc import Callable, Iterable, Iterator, Sequence
 from dataclasses import dataclass
 from itertools import combinations
 from math import atan2, ceil, copysign, cos, floor, inf, isclose, pi, radians
-from typing import TYPE_CHECKING, ClassVar
+from typing import TYPE_CHECKING, ClassVar, NamedTuple
 from typing import cast as tcast
 from typing import overload
 
 import numpy as np
-import OCP.TopAbs as ta
-from OCP.BOPAlgo import BOPAlgo_Splitter
-from OCP.BRep import BRep_Tool
-from OCP.BRepAdaptor import BRepAdaptor_CompCurve, BRepAdaptor_Curve
-from OCP.BRepAlgoAPI import (
+import nanocct.TopAbs as ta
+from nanocct.BOPAlgo import BOPAlgo_Splitter
+from nanocct.BRepAdaptor import BRepAdaptor_CompCurve, BRepAdaptor_Curve
+from nanocct.BRepAlgoAPI import (
     BRepAlgoAPI_Common,
     BRepAlgoAPI_Section,
 )
-from OCP.BRepBuilderAPI import (
+from nanocct.BRepBuilderAPI import (
     BRepBuilderAPI_DisconnectedWire,
     BRepBuilderAPI_EmptyWire,
     BRepBuilderAPI_MakeEdge,
@@ -82,28 +81,29 @@ from OCP.BRepBuilderAPI import (
     BRepBuilderAPI_NonManifoldWire,
     BRepBuilderAPI_Transform,
 )
-from OCP.BRepExtrema import BRepExtrema_DistShapeShape, BRepExtrema_SupportType
-from OCP.BRepFilletAPI import BRepFilletAPI_MakeFillet2d
-from OCP.BRepGProp import BRepGProp, BRepGProp_Face
-from OCP.BRepLib import BRepLib, BRepLib_FindSurface
-from OCP.BRepLProp import BRepLProp
-from OCP.BRepOffset import BRepOffset_MakeOffset
-from OCP.BRepOffsetAPI import BRepOffsetAPI_MakeOffset
-from OCP.BRepProj import BRepProj_Projection
-from OCP.BRepTools import BRepTools, BRepTools_WireExplorer
-from OCP.Extrema import Extrema_ExtPC
-from OCP.GC import (
+from nanocct.BRepExtrema import BRepExtrema_DistShapeShape, BRepExtrema_SupportType
+from nanocct.BRepFilletAPI import BRepFilletAPI_MakeFillet2d
+from nanocct.BRepGProp import BRepGProp, BRepGProp_Face
+from nanocct.BRepLib import BRepLib, BRepLib_FindSurface
+from nanocct.BRepLProp import BRepLProp
+from nanocct.BRepOffset import BRepOffset_MakeOffset
+from nanocct.BRepOffsetAPI import BRepOffsetAPI_MakeOffset
+from nanocct.BRepProj import BRepProj_Projection
+from nanocct.BRepTools import BRepTools, BRepTools_ReShape, BRepTools_WireExplorer
+from nanocct.ElCLib import ElCLib
+from nanocct.Extrema import Extrema_ExtPC
+from nanocct.GC import (
     GC_MakeArcOfCircle,
     GC_MakeArcOfEllipse,
     GC_MakeArcOfHyperbola,
     GC_MakeArcOfParabola,
 )
-from OCP.GCPnts import (
+from nanocct.GCPnts import (
     GCPnts_AbscissaPoint,
     GCPnts_QuasiUniformDeflection,
     GCPnts_UniformDeflection,
 )
-from OCP.Geom import (
+from nanocct.Geom import (
     Geom_BezierCurve,
     Geom_BSplineCurve,
     Geom_ConicalSurface,
@@ -113,13 +113,13 @@ from OCP.Geom import (
     Geom_Surface,
     Geom_TrimmedCurve,
 )
-from OCP.Geom2d import (
+from nanocct.Geom2d import (
     Geom2d_Curve,
     Geom2d_Line,
     Geom2d_TrimmedCurve,
 )
-from OCP.Geom2dAPI import Geom2dAPI_InterCurveCurve
-from OCP.GeomAbs import (
+from nanocct.Geom2dAPI import Geom2dAPI_InterCurveCurve
+from nanocct.GeomAbs import (
     GeomAbs_C0,
     GeomAbs_C1,
     GeomAbs_C2,
@@ -130,22 +130,22 @@ from OCP.GeomAbs import (
     GeomAbs_G2,
     GeomAbs_JoinType,
 )
-from OCP.GeomAdaptor import GeomAdaptor_Curve
-from OCP.GeomAPI import (
+from nanocct.GeomAdaptor import GeomAdaptor_Curve
+from nanocct.GeomAPI import (
     GeomAPI_Interpolate,
     GeomAPI_PointsToBSpline,
     GeomAPI_ProjectPointOnCurve,
 )
-from OCP.GeomConvert import (
+from nanocct.GeomConvert import (
     GeomConvert_ApproxCurve,
     GeomConvert_CompCurveToBSplineCurve,
 )
-from OCP.GeomFill import (
+from nanocct.GeomFill import (
     GeomFill_CorrectedFrenet,
     GeomFill_Frenet,
     GeomFill_TrihedronLaw,
 )
-from OCP.gp import (
+from nanocct.gp import (
     gp_Ax1,
     gp_Ax2,
     gp_Ax3,
@@ -154,37 +154,36 @@ from OCP.gp import (
     gp_Dir2d,
     gp_Elips,
     gp_Hypr,
+    gp_Lin,
     gp_Parab,
     gp_Pnt,
     gp_Pnt2d,
     gp_Trsf,
     gp_Vec,
 )
-from OCP.GProp import GProp_GProps
-from OCP.HLRAlgo import HLRAlgo_Projector
-from OCP.HLRBRep import HLRBRep_Algo, HLRBRep_HLRToShape
-from OCP.ShapeAnalysis import ShapeAnalysis_FreeBounds
-from OCP.ShapeFix import ShapeFix_Shape, ShapeFix_Wireframe
-from OCP.Standard import Standard_ConstructionError
-from OCP.collections import (
-    Array1_double,
-    Array1_gp_Pnt,
-    Array1_gp_Vec,
-    Array1_int,
-    HArray1_bool,
-    HArray1_double,
-    HArray1_gp_Pnt,
-    HSequence_TopoDS_Shape,
-    IndexedDataMap_TopoDS_Shape_List_TopoDS_Shape_TopTools_ShapeMapHasher,
-    IndexedMap_TopoDS_Shape_TopTools_ShapeMapHasher,
-    List_TopoDS_Shape,
-    Map_TopoDS_Shape_TopTools_ShapeMapHasher,
+from nanocct.GProp import GProp_GProps
+from nanocct.HLRAlgo import HLRAlgo_Projector
+from nanocct.HLRBRep import HLRBRep_Algo, HLRBRep_HLRToShape
+from nanocct.ShapeAnalysis import (
+    ShapeAnalysis_CanonicalRecognition,
+    ShapeAnalysis_FreeBounds,
 )
-from OCP.TopAbs import TopAbs_Orientation, TopAbs_ShapeEnum
-from OCP.TopExp import TopExp, TopExp_Explorer
-from OCP.TopLoc import TopLoc_Location
-from OCP.TopoDS import (
-    TopoDS,
+from nanocct.ShapeFix import ShapeFix_Shape, ShapeFix_Wireframe
+from nanocct.Standard import Standard_ConstructionError
+from nanocct.NCollection import (
+    NCollection_Array1,
+    NCollection_HArray1,
+    NCollection_HSequence,
+    NCollection_IndexedDataMap,
+    NCollection_IndexedMap,
+    NCollection_List,
+    NCollection_Map,
+)
+from nanocct.TopTools import TopTools_ShapeMapHasher
+from nanocct.TopAbs import TopAbs_Orientation, TopAbs_ShapeEnum
+from nanocct.TopExp import TopExp, TopExp_Explorer
+from nanocct.TopLoc import TopLoc_Location
+from nanocct.TopoDS import (
     TopoDS_Compound,
     TopoDS_Edge,
     TopoDS_Face,
@@ -192,9 +191,11 @@ from OCP.TopoDS import (
     TopoDS_Vertex,
     TopoDS_Wire,
 )
+from nanocct import TopoDS
+from nanocct.BRep import BRep_Tool
 from scipy.optimize import minimize_scalar
-from scipy.spatial import ConvexHull
-from typing_extensions import Self
+from scipy.spatial import ConvexHull, cKDTree
+from typing_extensions import Self, deprecated
 
 from build123d.build_enums import (
     AngularDirection,
@@ -203,6 +204,7 @@ from build123d.build_enums import (
     Convexity,
     FrameMethod,
     GeomType,
+    Hit,
     Kind,
     PositionMode,
     Sagitta,
@@ -234,12 +236,12 @@ from .constrained_lines import (
     _make_tan_oriented_lines,
 )
 from .history import ShapeHistory, tracked_subshapes
-from .kernel import list_shapes
 from .shape_core import (
     TOPODS,
     Shape,
     ShapeList,
     SkipClean,
+    _topods_entities,
     downcast,
     find_same_topods,
     get_top_level_topods_shapes,
@@ -254,6 +256,7 @@ if TYPE_CHECKING:  # pragma: no cover
     from .composite import Compound, Curve, Part, Sketch  # pylint: disable=R0801
     from .three_d import Solid  # pylint: disable=R0801
     from .two_d import Face, Shell  # pylint: disable=R0801
+    from .silhouette import visible_curves
 
 
 @dataclass(frozen=True)
@@ -275,7 +278,9 @@ class _WireFilletSolution:
     fillet_topods_edge: TopoDS_Edge
 
 
-def _analyze_wire_fillet_corner(wire: Wire, vertex: Vertex) -> _WireFilletCorner:
+def _analyze_wire_fillet_corner(
+    wire: Wire, vertex: Vertex, *, original_vertex: Vertex | None = None
+) -> _WireFilletCorner:
     """Collect the topology needed to fillet a single wire corner."""
 
     all_edges = wire.edges()
@@ -285,7 +290,7 @@ def _analyze_wire_fillet_corner(wire: Wire, vertex: Vertex) -> _WireFilletCorner
             for edge_vertex in edge.vertices()
         )
     )
-    vertex_label = str(vertex)
+    vertex_label = str(original_vertex if original_vertex is not None else vertex)
     if not connected_edges:
         raise ValueError(f"Could not find shared vertex on wire: {vertex_label}")
     if len(connected_edges) != 2:
@@ -561,14 +566,16 @@ def _record_matching_vertices(
                 break
 
 
-def _fillet_wire_corner(wire: Wire, vertex: Vertex, radius: float) -> Wire:
+def _fillet_wire_corner(
+    wire: Wire, vertex: Vertex, radius: float, *, original_vertex: Vertex | None = None
+) -> Wire:
     """Fillet a single planar wire corner with the available 2D fillet solvers."""
 
-    corner = _analyze_wire_fillet_corner(wire, vertex)
+    corner = _analyze_wire_fillet_corner(wire, vertex, original_vertex=original_vertex)
     if _wire_fillet_corner_is_tangent_continuous(corner):
         return wire
 
-    vertex_label = str(vertex)
+    vertex_label = str(original_vertex if original_vertex is not None else vertex)
     solution = _solve_wire_fillet_corner_geom2dgcc_circ2d2tanrad(corner, radius)
 
     if solution is not None:
@@ -582,6 +589,248 @@ def _fillet_wire_corner(wire: Wire, vertex: Vertex, radius: float) -> Wire:
         )
 
     raise ValueError("Filleting failed to create a closed wire.")
+
+
+def _ellipse_through(edge: Edge, tolerance: float) -> gp_Elips | None:
+    """The ellipse an edge lies on, if it lies on one
+
+    The conic through points of the edge is the null space of a small linear
+    system, which finds an ellipse wherever it lies; the kernel's own
+    recognition misses most that are not flat on Plane.XY along its x axis.
+    """
+    plane = edge.common_plane(tolerance=tolerance)
+    if plane is None:
+        return None
+
+    # Points of the edge in its plane: every other one is fitted, and the ones
+    # between are used to check the fit
+    adaptor = edge.geom_adaptor()
+    first, last = adaptor.FirstParameter(), adaptor.LastParameter()
+    points = [Vector(adaptor.Value(first + (last - first) * i / 24)) for i in range(25)]
+    local = np.array([tuple(plane.to_local_coords(p))[:2] for p in points[::2]])
+
+    # Centred and scaled so the system is as well conditioned as it can be
+    middle = local.mean(axis=0)
+    scale = np.ptp(local, axis=0).max()
+    u, v = ((local - middle) / scale).T
+    design = np.column_stack([u * u, u * v, v * v, u, v, np.ones_like(u)])
+    a, b, c, d, e, f = np.linalg.svd(design)[2][-1]
+    if b * b - 4 * a * c >= 0:
+        return None  # a parabola or a hyperbola, or no conic at all
+
+    quadratic = np.array([[a, b / 2], [b / 2, c]])
+    center = np.linalg.solve(2 * quadratic, [-d, -e])
+    constant = center @ quadratic @ center + np.array([d, e]) @ center + f
+    eigenvalues, axes = np.linalg.eigh(quadratic)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        radii = np.sqrt(-constant / eigenvalues) * scale
+    if not (np.all(np.isfinite(radii)) and radii.min() > tolerance):
+        return None
+
+    major = int(np.argmax(radii))
+    center = center * scale + middle
+    ellipse = gp_Elips(
+        gp_Ax2(
+            plane.from_local_coords((center[0], center[1], 0)).to_pnt(),
+            plane.z_dir.to_dir(),
+            (plane.x_dir * axes[0, major] + plane.y_dir * axes[1, major]).to_dir(),
+        ),
+        float(radii[major]),
+        float(radii[1 - major]),
+    )
+    whole = Edge(BRepBuilderAPI_MakeEdge(ellipse).Edge())
+    if any(whole.distance_to(p) > tolerance for p in points[1::2]):
+        return None
+    return ellipse
+
+
+def _kernel_shape(topods_edge: TopoDS_Edge) -> Callable[[Shape], TopoDS_Shape]:
+    """What ``Shape._copied`` asks for, where the copy is to wrap this edge"""
+    return lambda _: topods_edge
+
+
+def _periodic_range(
+    start: float, middle: float, end: float, period: float
+) -> tuple[float, float]:
+    """The stretch of a periodic curve an open edge covers, as the parameter it
+    starts at and its span in the direction the parameter grows, from the
+    parameters of the edge's start, middle and end whichever way the edge runs"""
+    span = (end - start) % period
+    if (middle - start) % period > span:
+        return end, period - span  # the edge runs against the parameter
+    return start, span
+
+
+def _extended_to(
+    base: Edge, extra: Edge, tolerance: float, deflection: float | None
+) -> TopoDS_Edge | None:
+    """``base`` extended along its own curve to take in ``extra``, if ``extra``
+    lies on that curve and the two touch or overlap. See :meth:`Edge.merge`"""
+    curve, first, last = BRep_Tool.Curve_s(base.wrapped)
+    if isinstance(curve, Geom_TrimmedCurve):
+        curve = curve.BasisCurve()
+
+    # Where the ends and the middle of extra are on the curve of base
+    params = []
+    for u in (0, 0.5, 1):
+        projector = GeomAPI_ProjectPointOnCurve(
+            extra.position_at(u, PositionMode.PARAMETER).to_pnt(), curve
+        )
+        if projector.NbPoints() == 0 or projector.LowerDistance() > tolerance:
+            return None
+        params.append(projector.LowerDistanceParameter())
+    slack = tolerance * (last - first) / base.length  # tolerance as a parameter
+
+    if curve.IsPeriodic():
+        period = curve.Period()
+        start, span = _periodic_range(params[0], params[1], params[2], period)
+        offset = (start - first) % period
+        if offset <= last - first + slack:
+            # extra starts within base, or where base ends
+            low, high = first, first + max(last - first, offset + span)
+        elif offset + span >= period - slack:
+            # extra starts beyond base and comes round to where base starts
+            low, high = start, start + max(span, period - offset + last - first)
+        else:
+            return None
+        high = min(high, low + period)
+    else:
+        low, high = sorted((params[0], params[2]))
+        if low > last + slack or high < first - slack:
+            return None
+        low, high = min(low, first), max(high, last)
+
+    builder = BRepBuilderAPI_MakeEdge(curve, low, high)
+    if not builder.IsDone():
+        return None
+    # The ends and the middle of extra are on the curve: is the rest of it?
+    if not extra.is_subset_of(Edge(builder.Edge()), tolerance, deflection):
+        return None
+    return builder.Edge()
+
+
+def _analytic_subset(inner: Edge, outer: Edge, tolerance: float) -> bool:
+    """Does one line lie on another, or one arc of a circle or an ellipse on
+    another? See :meth:`Edge.is_subset_of`
+
+    ``inner`` must lie on the line or conic that carries ``outer``, and the
+    stretch of it that ``inner`` covers within the stretch ``outer`` does.
+    """
+    adaptor = outer.geom_adaptor()
+    first, last = adaptor.FirstParameter(), adaptor.LastParameter()
+    carrier: gp_Lin | gp_Circ | gp_Elips
+    if outer.geom_type == GeomType.LINE:
+        carrier = adaptor.Line()
+    elif outer.geom_type == GeomType.CIRCLE:
+        carrier = adaptor.Circle()
+    else:
+        carrier = adaptor.Ellipse()
+
+    # Two points fix a line and five a conic
+    points = [
+        inner.position_at(i / 4, PositionMode.PARAMETER).to_pnt() for i in range(5)
+    ]
+    params = [ElCLib.Parameter_s(carrier, point) for point in points]
+    if any(
+        point.Distance(ElCLib.Value_s(param, carrier)) > tolerance
+        for point, param in zip(points, params)
+    ):
+        return False
+
+    if isinstance(carrier, gp_Lin):
+        low, high = sorted((params[0], params[-1]))
+        return first - tolerance <= low and high <= last + tolerance
+
+    # A conic's parameter is an angle that comes round again: compare the
+    # ranges as a start and a span, both counter clockwise
+    if isinstance(carrier, gp_Circ):
+        slack = tolerance / carrier.Radius()
+    else:
+        slack = tolerance / carrier.MinorRadius()
+    outer_span = last - first
+    if outer_span >= 2 * pi - slack:
+        return True
+    if inner.is_closed:
+        return False
+    start, span = _periodic_range(params[0], params[2], params[-1], 2 * pi)
+    offset = (start - first) % (2 * pi)
+    if offset > 2 * pi - slack:
+        offset -= 2 * pi  # a start just short of outer's is at it
+    return offset >= -slack and offset + span <= outer_span + slack
+
+
+class DrawingViewOutput(NamedTuple):
+    """What :meth:`~topology.Mixin1D.drawing_view` gives back: the edges of the shape as
+    seen from the viewpoint, split by hidden-line removal.
+
+    ``visible, hidden = part.drawing_view(viewpoint)`` unpacks it, and the fields are
+    there by name too.
+
+    Args:
+        visible (ShapeList[Edge]): edges in sight from the viewpoint
+        hidden (ShapeList[Edge]): edges behind the shape's own surface
+    """
+
+    visible: ShapeList[Edge]
+    hidden: ShapeList[Edge]
+
+
+def _drop_subset_edges(
+    edges: list[Edge], references: list[Edge] | None, tolerance: float
+) -> list[Edge]:
+    """Remove the edges that lie on another edge
+
+    With ``references``, an edge is dropped when it is a subset of one of them;
+    without, when it is a subset of another of ``edges``, keeping one of each
+    set of identical edges. The order of the kept edges is unchanged.
+    """
+    boxes = [edge.bounding_box(optimal=False) for edge in edges]
+    if references is None:
+        # Longest first, so each edge is tested against those that can hold it
+        kept: list[int] = []
+        for i in sorted(range(len(edges)), key=lambda i: -edges[i].length):
+            if not any(
+                boxes[i].intersects(boxes[k], tolerance)
+                and edges[i].is_subset_of(edges[k], tolerance)
+                for k in kept
+            ):
+                kept.append(i)
+        return [edges[i] for i in sorted(kept)]
+
+    reference_boxes = [edge.bounding_box(optimal=False) for edge in references]
+    return [
+        edge
+        for edge, box in zip(edges, boxes)
+        if not any(
+            box.intersects(reference_box, tolerance)
+            and edge.is_subset_of(reference, tolerance)
+            for reference, reference_box in zip(references, reference_boxes)
+        )
+    ]
+
+
+def _merge_edges(edges: list[Edge], tolerance: float) -> list[Edge]:
+    """Merge every pair of edges that lie on the same curve and touch or overlap"""
+    merged = list(edges)
+    boxes = [edge.bounding_box(optimal=False) for edge in merged]
+    i = 0
+    while i < len(merged):
+        j = i + 1
+        while j < len(merged):
+            both = (
+                merged[i].merge(merged[j], tolerance)
+                if boxes[i].intersects(boxes[j], tolerance)
+                else None
+            )
+            if both is None:
+                j += 1
+                continue
+            # Grow edge i and check it again against everything after it
+            merged[i], boxes[i] = both, both.bounding_box(optimal=False)
+            del merged[j], boxes[j]
+            j = i + 1
+        i += 1
+    return merged
 
 
 class Mixin1D(Shape[TOPODS]):
@@ -681,6 +930,7 @@ class Mixin1D(Shape[TOPODS]):
         geom = self.geom_adaptor()
         if isinstance(geom, BRepAdaptor_CompCurve):
             # Wire: delegate to the first edge (CompCurve reports OtherCurve)
+            # pylint: disable=[no-member]
             return self.edges().first.radius
         if geom.GetType() != GeomAbs_Circle:
             raise ValueError("Shape could not be reduced to a circle")
@@ -755,11 +1005,25 @@ class Mixin1D(Shape[TOPODS]):
         summand_edges = [e for summand in summands for e in summand.edges()]
         brought = [s.wrapped for s in summands]
 
+        # An edge lying on another connects to it at the end they share, so
+        # joining would keep both, one on top of the other; a fuse merges them
+        own_edges = [] if self.is_empty else list(self.edges())
+        doubled = any(
+            shorter.is_subset_of(longer)
+            for index, summand_edge in enumerate(summand_edges)
+            for placed in own_edges + summand_edges[:index]
+            for shorter, longer in [
+                sorted((summand_edge, placed), key=lambda edge: edge.length)
+            ]
+        )
+
         if self.is_empty:  # an empty object
             if len(summands) == 1:
                 sum_shape: Edge | Wire | Shape = summands[0]
             else:
                 try:
+                    if doubled:
+                        raise ValueError("Edges lying on one another are fused")
                     sum_shape = _joined_wire(summand_edges, [], brought)
                 except (ValueError, RuntimeError, Standard_ConstructionError):
                     # pylint: disable=[no-member]
@@ -768,6 +1032,8 @@ class Mixin1D(Shape[TOPODS]):
                         sum_shape._history.with_inputs([], brought)
         else:
             try:
+                if doubled:
+                    raise ValueError("Edges lying on one another are fused")
                 sum_shape = _joined_wire(
                     self.edges() + ShapeList(summand_edges), [self.wrapped], brought
                 )
@@ -792,7 +1058,7 @@ class Mixin1D(Shape[TOPODS]):
         return self.tangent_at(position)
 
     def __xor__(self, position: float) -> Location:
-        """Location on wire operator ^"""
+        """Location on wire caret operator ^"""
         return self.location_at(position)
 
     def center(self, center_of: CenterOf = CenterOf.GEOMETRY) -> Vector:
@@ -867,7 +1133,9 @@ class Mixin1D(Shape[TOPODS]):
                 points.extend(
                     [line.position_at(i / (num_points - 1)) for i in range(num_points)]
                 )
-            points = list(set(points))  # unique points
+            points = list(
+                dict.fromkeys(points)
+            )  # unique points, preserving deterministic order
             extreme_areas = {}
             for subset in combinations(points, 3):
                 vector1 = subset[1] - subset[0]
@@ -1088,7 +1356,7 @@ class Mixin1D(Shape[TOPODS]):
                 bbox.diagonal + (other.center() - bbox.center()).length
             )
 
-        # 1D + Plane: run Section directly with OCP Face
+        # 1D + Plane: run Section directly with OCCT Face
         if isinstance(other, Plane):
             face: Shape = Shape(BRepBuilderAPI_MakeFace(other.wrapped).Face())
             section = self._bool_op_list((self,), (face,), BRepAlgoAPI_Section())
@@ -1126,7 +1394,8 @@ class Mixin1D(Shape[TOPODS]):
     ) -> Location:
         """Locations along curve
 
-        Generate a location along the underlying curve.
+        Generate a location along the underlying curve (also available via the
+        caret operator ``^``, e.g., ``edge ^ 0.5``).
 
         Args:
             distance (float): normalized parameter or length value
@@ -1135,8 +1404,12 @@ class Mixin1D(Shape[TOPODS]):
             frame_method (FrameMethod, optional): moving frame calculation method.
                 The FRENET frame can “twist” or flip unexpectedly, especially near flat
                 spots. The CORRECTED frame behaves more like a “camera dolly” or
-                sweep profile would — it's smoother and more stable.
-                Defaults to FrameMethod.FRENET.
+                sweep profile would — it's smoother and more stable. Both are
+                worked out on one edge at a time, so along a Wire the frame can
+                roll about the tangent from one edge to the next. The CONTINUOUS
+                frame is the CORRECTED frame carried from edge to edge without
+                that roll, as a section swept along the Wire is carried; on an
+                Edge it is the CORRECTED frame. Defaults to FrameMethod.FRENET.
             x_dir (VectorLike, optional): override the x_dir to help with plane
                 creation along a 1D shape. Must be perpendicular to shapes tangent.
                 Defaults to None.
@@ -1152,6 +1425,12 @@ class Mixin1D(Shape[TOPODS]):
                 at the specified distance.
         """
         curve = self.geom_adaptor()
+
+        if frame_method == FrameMethod.CONTINUOUS:
+            if isinstance(self, Wire) and x_dir is None:
+                return self._continuous_location(distance, position_mode)
+            # One edge has nothing to carry, and an x_dir sets the roll itself
+            frame_method = FrameMethod.CORRECTED
 
         # param_at and _occt_param_at measure a reversed shape from its other end
         if isinstance(self, Wire):
@@ -1574,7 +1853,6 @@ class Mixin1D(Shape[TOPODS]):
             deflection (float | None, optional): maximum deflection between the curve and
                 the polygon that results from the computed points. Defaults to None.
 
-
         Returns:
             list[Vector]: positions along curve
         """
@@ -1611,10 +1889,15 @@ class Mixin1D(Shape[TOPODS]):
             discretizer.Parameter(i + 1) for i in range(discretizer.NbPoints())
         ]
 
+    @deprecated("project is deprecated; use project_to_shape instead.")
     def project(
         self, face: Face, direction: VectorLike, closest: bool = True
     ) -> Edge | Wire | ShapeList[Edge | Wire]:
         """Project onto a face along the specified direction
+
+        .. deprecated::
+            Use :meth:`project_to_shape` instead; ``[0]`` of its result is the
+            nearest piece.
 
         Args:
           face: Face:
@@ -1658,28 +1941,39 @@ class Mixin1D(Shape[TOPODS]):
 
         return return_value
 
-    def project_to_viewport(
+    def drawing_view(
         self,
-        viewport_origin: VectorLike,
-        viewport_up: VectorLike = (0, 0, 1),
+        viewpoint: VectorLike,
+        up: VectorLike = (0, 0, 1),
         look_at: VectorLike | None = None,
         focus: float | None = None,
-    ) -> tuple[ShapeList[Edge], ShapeList[Edge]]:
-        """project_to_viewport
+    ) -> DrawingViewOutput:
+        """drawing_view
 
-        Project a shape onto a viewport returning visible and hidden Edges.
+        The line drawing of this shape as seen from a viewpoint: its edges,
+        split into visible and hidden by hidden-line removal.
+
+        Each line of the drawing is returned once. Edges that lie on another
+        visible edge are dropped, as are hidden edges that lie under a visible
+        one, and the remaining edges that lie on the same curve and touch or
+        overlap, such as the two copies of the join between unfused parts or
+        the pieces of an edge split by hidden-line removal, are merged into
+        one. Visible and hidden edges are merged separately.
+
+        Edges that the kernel returns as splines but which are straight,
+        circular or elliptical come back as lines, circles and ellipses.
 
         Args:
-            viewport_origin (VectorLike): location of viewport
-            viewport_up (VectorLike, optional): direction of the viewport y axis.
+            viewpoint (VectorLike): where the view is taken from
+            up (VectorLike, optional): direction of the view's y axis.
                 Defaults to (0, 0, 1).
-            look_at (VectorLike, optional): point to look at.
+            look_at (VectorLike, optional): point the view is centred on.
                 Defaults to None (center of shape).
-            focus (float, optional): the focal length for perspective projection
-                Defaults to None (orthographic projection)
+            focus (float, optional): the focal length for a perspective view.
+                Defaults to None (orthographic view).
 
         Returns:
-            tuple[ShapeList[Edge],ShapeList[Edge]]: visible & hidden Edges
+            DrawingViewOutput: visible and hidden edges
         """
 
         def extract_edges(compound):
@@ -1703,15 +1997,13 @@ class Mixin1D(Shape[TOPODS]):
         hidden_line_removal = HLRBRep_Algo()
         hidden_line_removal.Add(self.wrapped)
 
-        viewport_origin = Vector(viewport_origin)
+        eye = Vector(viewpoint)
         look_at = Vector(look_at) if look_at else self.center()
-        projection_dir: Vector = (viewport_origin - look_at).normalized()
-        viewport_up = Vector(viewport_up).normalized()
+        projection_dir: Vector = (eye - look_at).normalized()
+        up = Vector(up).normalized()
         camera_coordinate_system = gp_Ax2()
-        camera_coordinate_system.SetAxis(
-            gp_Ax1(viewport_origin.to_pnt(), projection_dir.to_dir())
-        )
-        camera_coordinate_system.SetYDirection(viewport_up.to_dir())
+        camera_coordinate_system.SetAxis(gp_Ax1(eye.to_pnt(), projection_dir.to_dir()))
+        camera_coordinate_system.SetYDirection(up.to_dir())
         projector = (
             HLRAlgo_Projector(camera_coordinate_system, focus)
             if focus
@@ -1750,11 +2042,34 @@ class Mixin1D(Shape[TOPODS]):
         for edge in hidden_edges:
             BRepLib.BuildCurves3d_s(edge, TOLERANCE)
 
-        # convert to native shape objects
-        visible_edges = ShapeList(Edge(e) for e in visible_edges)
-        hidden_edges = ShapeList(Edge(e) for e in hidden_edges)
+        # convert to native shape objects, as lines, circles and ellipses
+        # where the kernel returned those as splines
+        visible = [Edge(e).to_analytic() for e in visible_edges]
+        hidden = [Edge(e).to_analytic() for e in hidden_edges]
 
-        return (visible_edges, hidden_edges)
+        # The kernel can return the same line more than once: in two of the
+        # compounds above, once per part where unfused parts meet, or hidden
+        # under a visible line. Keep each line once, as visible or as hidden.
+        visible = _merge_edges(_drop_subset_edges(visible, None, TOLERANCE), TOLERANCE)
+        hidden = _drop_subset_edges(hidden, visible, TOLERANCE)
+        hidden = _merge_edges(hidden, TOLERANCE)
+
+        return DrawingViewOutput(ShapeList(visible), ShapeList(hidden))
+
+    @deprecated("project_to_viewport is deprecated; use drawing_view instead.")
+    def project_to_viewport(
+        self,
+        viewport_origin: VectorLike,
+        viewport_up: VectorLike = (0, 0, 1),
+        look_at: VectorLike | None = None,
+        focus: float | None = None,
+    ) -> DrawingViewOutput:
+        """project_to_viewport
+
+        .. deprecated::
+            Use :meth:`drawing_view` instead.
+        """
+        return self.drawing_view(viewport_origin, viewport_up, look_at, focus)
 
     def start_point(self) -> Vector:
         """The start point of this edge
@@ -1936,12 +2251,12 @@ class Edge(Mixin1D[TopoDS_Edge]):
         cntl_gp_pnts = [Vector(cntl_pnt).to_pnt() for cntl_pnt in cntl_pnts]
 
         # The poles are stored in an OCCT Array object
-        poles = Array1_gp_Pnt(1, len(cntl_gp_pnts))
+        poles = NCollection_Array1[gp_Pnt](1, len(cntl_gp_pnts))
         for i, cntl_gp_pnt in enumerate(cntl_gp_pnts):
             poles.SetValue(i + 1, cntl_gp_pnt)
 
         if weights:
-            pole_weights = Array1_double(1, len(weights))
+            pole_weights = NCollection_Array1[float](1, len(weights))
             for i, weight in enumerate(weights):
                 pole_weights.SetValue(i + 1, float(weight))
             bezier_curve = Geom_BezierCurve(poles, pole_weights)
@@ -2156,7 +2471,7 @@ class Edge(Mixin1D[TopoDS_Edge]):
                 continue
             if isinstance(tangency_arg, tuple):
                 if isinstance(tangency_arg[0], Axis):
-                    tangencies.append(tuple(Edge(tangency_arg[0], tangency_arg[1])))
+                    tangencies.append((Edge(tangency_arg[0]), tangency_arg[1]))
                     continue
                 if isinstance(tangency_arg[0], Edge):
                     tangencies.append(tangency_arg)
@@ -2171,8 +2486,13 @@ class Edge(Mixin1D[TopoDS_Edge]):
             except Exception as exc:
                 raise TypeError(f"Invalid tangency: {tangency_arg!r}") from exc
 
-        # # Sort the tangency inputs so points are always last
-        tangencies = sorted(tangencies, key=lambda x: isinstance(x, Vector))
+        # Sort the tangency inputs so points are always last, recording where the
+        # first two land as the arcs run from the first tangency to the second
+        order = sorted(
+            range(len(tangencies)), key=lambda i: isinstance(tangencies[i], Vector)
+        )
+        tangencies = [tangencies[i] for i in order]
+        arc_ends = (order.index(0), order.index(1)) if len(order) > 1 else (0, 1)
 
         tan_count = len(tangencies)
         if not 1 <= tan_count <= 3:
@@ -2196,6 +2516,7 @@ class Edge(Mixin1D[TopoDS_Edge]):
                 *tangencies,
                 radius=radius,
                 sagitta=sagitta,
+                arc_ends=arc_ends,
                 edge_factory=cls,
             )
         if (
@@ -2208,10 +2529,13 @@ class Edge(Mixin1D[TopoDS_Edge]):
                 *tangencies,
                 center_on=center_on,
                 sagitta=sagitta,
+                arc_ends=arc_ends,
                 edge_factory=cls,
             )
         if tan_count == 3 and radius is None and center is None and center_on is None:
-            return _make_3tan_arcs(*tangencies, sagitta=sagitta, edge_factory=cls)
+            return _make_3tan_arcs(
+                *tangencies, sagitta=sagitta, arc_ends=arc_ends, edge_factory=cls
+            )
         if (
             tan_count == 1
             and center is not None
@@ -2694,7 +3018,7 @@ class Edge(Mixin1D[TopoDS_Edge]):
         point_vectors = [Vector(point) for point in points]
         if tangents:
             tangent_vectors = tuple(Vector(v) for v in tangents)
-        pnts = HArray1_gp_Pnt(1, len(point_vectors))
+        pnts = NCollection_HArray1[gp_Pnt](1, len(point_vectors))
         for i, point in enumerate(point_vectors):
             pnts.SetValue(i + 1, point.to_pnt())
 
@@ -2707,7 +3031,7 @@ class Edge(Mixin1D[TopoDS_Edge]):
                     "(plus one if periodic), or none specified. Parameter count: "
                     f"{len(parameters)}, point count: {len(point_vectors)}"
                 )
-            parameters_array = HArray1_double(1, len(parameters))
+            parameters_array = NCollection_HArray1[float](1, len(parameters))
             for p_index, p_value in enumerate(parameters):
                 parameters_array.SetValue(p_index + 1, p_value)
 
@@ -2728,8 +3052,10 @@ class Edge(Mixin1D[TopoDS_Edge]):
                     )
 
                 # Specify a tangent for each interpolation point:
-                tangents_array = Array1_gp_Vec(1, len(tangent_vectors))
-                tangent_enabled_array = HArray1_bool(1, len(tangent_vectors))
+                tangents_array = NCollection_Array1[gp_Vec](1, len(tangent_vectors))
+                tangent_enabled_array = NCollection_HArray1[bool](
+                    1, len(tangent_vectors)
+                )
                 for t_index, t_value in enumerate(tangent_vectors):
                     tangent_enabled_array.SetValue(t_index + 1, t_value is not None)
                     tangent_vec = t_value if t_value is not None else Vector()
@@ -2788,21 +3114,21 @@ class Edge(Mixin1D[TopoDS_Edge]):
                 unique_knots.append(knot)
                 multiplicities.append(1)
 
-        poles_array = Array1_gp_Pnt(1, len(point_vectors))
+        poles_array = NCollection_Array1[gp_Pnt](1, len(point_vectors))
         for index, point in enumerate(point_vectors, start=1):
             poles_array.SetValue(index, point.to_pnt())
 
-        knots_array = Array1_double(1, len(unique_knots))
+        knots_array = NCollection_Array1[float](1, len(unique_knots))
         for index, knot in enumerate(unique_knots, start=1):
             knots_array.SetValue(index, float(knot))
 
-        multiplicities_array = Array1_int(1, len(multiplicities))
+        multiplicities_array = NCollection_Array1[int](1, len(multiplicities))
         for index, multiplicity in enumerate(multiplicities, start=1):
             multiplicities_array.SetValue(index, multiplicity)
 
         weights_list = list(weights) if weights is not None else []
         if weights_list:
-            weights_array = Array1_double(1, len(weights_list))
+            weights_array = NCollection_Array1[float](1, len(weights_list))
             for index, weight in enumerate(weights_list, start=1):
                 weights_array.SetValue(index, float(weight))
             spline_geom = Geom_BSplineCurve(
@@ -2854,7 +3180,7 @@ class Edge(Mixin1D[TopoDS_Edge]):
         Returns:
             Edge: spline
         """
-        pnts = HArray1_gp_Pnt(1, len(points))
+        pnts = NCollection_HArray1[gp_Pnt](1, len(points))
         for i, point in enumerate(points):
             pnts.SetValue(i + 1, Vector(point).to_pnt())
 
@@ -3007,18 +3333,12 @@ class Edge(Mixin1D[TopoDS_Edge]):
         edge_surface = BRep_Tool.Surface_s(pln_shape)
 
         self_2d_curve: Geom2d_Curve = BRep_Tool.CurveOnPlane_s(
-            self.wrapped,
-            edge_surface,
-            TopLoc_Location(),
-            *BRep_Tool.Range_s(self.wrapped),
-        )
+            self.wrapped, edge_surface, TopLoc_Location()
+        )[0]
         if other is not None and not other.is_empty:
             edge_2d_curve: Geom2d_Curve = BRep_Tool.CurveOnPlane_s(
-                other.wrapped,
-                edge_surface,
-                TopLoc_Location(),
-                *BRep_Tool.Range_s(other.wrapped),
-            )
+                other.wrapped, edge_surface, TopLoc_Location()
+            )[0]
             intersector = Geom2dAPI_InterCurveCurve(
                 self_2d_curve, edge_2d_curve, tolerance
             )
@@ -3244,6 +3564,89 @@ class Edge(Mixin1D[TopoDS_Edge]):
                         return False
                 return True
 
+    def is_subset_of(
+        self,
+        other: Edge,
+        tolerance: float = TOLERANCE,
+        deflection: float | None = None,
+    ) -> bool:
+        """is_subset_of
+
+        Does this edge lie entirely on ``other``? The test is of where the
+        edges are, not of how they were made: two separately created edges
+        along the same stretch of the same curve are subsets of each other,
+        whichever way each runs and whatever kind of curve the kernel has
+        described them with.
+
+        Both edges are first taken to their analytic form with
+        :meth:`to_analytic`. Two lines, or two arcs of circles or ellipses, are
+        then compared exactly: this edge must lie on the line or conic of
+        ``other``, within the stretch of it that ``other`` covers. Any other
+        pair is compared by sampling: points are taken along this edge, close
+        enough that the polygon through them stays within ``deflection`` of
+        it, and each of them, and a point between each two, must lie on
+        ``other``. The stretch of ``other`` that this edge covers is sampled
+        the same way, and must lie on this edge. Sampling can miss a departure
+        smaller than the spacing of the points, so a result of True is then
+        only as sure as ``deflection`` is small.
+
+        Args:
+            other (Edge): the edge that may contain this one
+            tolerance (float, optional): how far off ``other`` a point of this
+                edge may be and still count as on it. Defaults to TOLERANCE.
+            deflection (float | None, optional): how closely the sampled points
+                follow the edges, where sampling is used. Defaults to None, a
+                thousandth of this edge's length.
+
+        Raises:
+            ValueError: either edge is empty
+
+        Returns:
+            bool: True if this edge lies on ``other``
+        """
+        if self.is_empty or other.is_empty:
+            raise ValueError("Can't compare empty edges")
+        if self.wrapped.IsSame(other.wrapped):
+            return True
+        # Both ends of a subset lie on other, which rules most edges out cheaply
+        if any(other.distance_to(self @ u) > tolerance for u in (0, 1)):
+            return False
+
+        inner, outer = self.to_analytic(tolerance), other.to_analytic(tolerance)
+        conic_types = {GeomType.CIRCLE, GeomType.ELLIPSE}
+        if (inner.geom_type == outer.geom_type == GeomType.LINE) or (
+            inner.geom_type in conic_types and outer.geom_type in conic_types
+        ):
+            return _analytic_subset(inner, outer, tolerance)
+
+        if deflection is None:
+            deflection = inner.length / 1000
+        curve, params = inner._deflection_parameters(deflection)
+        between = [(a + b) / 2 for a, b in zip(params, params[1:])]
+        if any(
+            outer.distance_to(Vector(curve.Value(param))) > tolerance
+            for param in between + params[1:-1]
+        ):
+            return False
+
+        # Those points are where this edge bends, not where other does. The
+        # stretch of other that this edge covers must lie on this edge too.
+        low, middle, high = (
+            outer.param_at_point(
+                outer.distance_to_with_closest_points(inner @ u)[1], normalize=False
+            )
+            for u in (0, 0.5, 1)
+        )
+        low, high = sorted((low, high))
+        direct = low <= middle <= high  # or round the other way, if other is closed
+        curve, params = outer._deflection_parameters(deflection)
+        between = [(a + b) / 2 for a, b in zip(params, params[1:])]
+        return all(
+            inner.distance_to(Vector(curve.Value(param))) <= tolerance
+            for param in between + params
+            if (low < param < high) == direct
+        )
+
     def _occt_param_at(
         self, position: float, position_mode: PositionMode = PositionMode.PARAMETER
     ) -> tuple[BRepAdaptor_Curve, float, bool]:
@@ -3286,6 +3689,65 @@ class Edge(Mixin1D[TopoDS_Edge]):
             comp_curve, length * value, comp_curve.FirstParameter()
         ).Parameter()
         return comp_curve, occt_param, self.is_forward
+
+    def merge(
+        self,
+        other: Edge,
+        tolerance: float = TOLERANCE,
+        deflection: float | None = None,
+    ) -> Edge | None:
+        """merge
+
+        One edge in place of two that lie on the same curve and touch or
+        overlap: collinear lines become one line, arcs of one circle or
+        ellipse one arc or the whole of it, and pieces of one spline one
+        piece. Where one of the edges already contains the other, that edge
+        is the result.
+
+        The result runs the way this edge does, and is one of the two edges
+        themselves where no new edge was needed.
+
+        Args:
+            other (Edge): the edge to merge with this one
+            tolerance (float, optional): how far apart the edges may be and
+                still count as touching and as on the same curve. Defaults to
+                TOLERANCE.
+            deflection (float | None, optional): as for :meth:`is_subset_of`,
+                where edges are compared by sampling. Defaults to None.
+
+        Raises:
+            ValueError: either edge is empty
+
+        Returns:
+            Edge | None: the merged edge, or None if the edges are apart or do
+            not lie on the same curve
+        """
+        if self.is_empty or other.is_empty:
+            raise ValueError("Can't merge empty edges")
+        if self.distance_to(other) > tolerance:
+            return None
+
+        merged: Edge | None = None
+        if other.is_subset_of(self, tolerance, deflection):
+            return self
+        if self.is_subset_of(other, tolerance, deflection):
+            merged = other
+        else:
+            first, second = self.to_analytic(tolerance), other.to_analytic(tolerance)
+            for base, extra in ((first, second), (second, first)):
+                extended = _extended_to(base, extra, tolerance, deflection)
+                if extended is not None:
+                    merged = self._copied(_kernel_shape(extended), keep_history=False)
+                    break
+        if merged is None:
+            return None
+
+        # Run the result the way this edge runs
+        on_merged = merged.distance_to_with_closest_points(self.position_at(0.5))[1]
+        along = merged.tangent_at(merged.param_at_point(on_merged))
+        if along.dot(self.tangent_at(0.5)) < 0:
+            merged = merged.reversed()
+        return merged
 
     def param_at(self, position: float) -> float:
         """
@@ -3389,12 +3851,12 @@ class Edge(Mixin1D[TopoDS_Edge]):
             raise ValueError(f"point ({pnt}) is {separation} from edge")
 
         # Method 2: project the point onto the edge
-        # There are known issues with the OCP methods for some
+        # There are known issues with the OCCT methods for some
         # curves which may return negative values or incorrect values at
         # end points.
 
         # Extract the normalized parameter using OCCT GeomAPI_ProjectPointOnCurve
-        curve = BRep_Tool.Curve_s(self.wrapped, float(), float())
+        curve = BRep_Tool.Curve_s(self.wrapped)[0]
         projector = GeomAPI_ProjectPointOnCurve(pnt.to_pnt(), curve)
         param = projector.LowerDistanceParameter()
         # Note that for some periodic curves the LowerDistanceParameter might
@@ -3413,7 +3875,7 @@ class Edge(Mixin1D[TopoDS_Edge]):
 
         # Method 3: search the edge for the point
         # Note that this search takes about 1.3ms on a complex curve while the
-        # OCP methods take about 0.4ms.
+        # OCCT methods take about 0.4ms.
 
         # This algorithm finds the normalized [0, 1] parameter of a point on an edge
         # by minimizing the 3D distance between the edge and the given point.
@@ -3461,13 +3923,17 @@ class Edge(Mixin1D[TopoDS_Edge]):
         target_object: Shape,
         direction: VectorLike | None = None,
         center: VectorLike | None = None,
+        hit: Hit | Callable[[ShapeList[Wire]], Iterable[Wire]] = Hit.ALL,
     ) -> ShapeList[Edge]:
         """Project Edge
 
-        Project an Edge onto a Shape generating new wires on the surfaces of the object
+        Project an Edge onto a Shape generating new edges on the surfaces of the object
         one and only one of `direction` or `center` must be provided. Note that one or
-        more wires may be generated depending on the topology of the target object and
-        location/direction of projection.
+        more edges may be generated depending on the topology of the target object and
+        location/direction of projection; they come back nearest first, and ``hit``
+        keeps all of them, the nearest, the farthest, or the visible ones. For any
+        other selection ``hit`` may be a callable given the projections as wires,
+        nearest first, that returns those to keep.
 
         To avoid flipping the normal of a face built with the projected wire the orientation
         of the output wires are forced to be the same as self.
@@ -3476,9 +3942,9 @@ class Edge(Mixin1D[TopoDS_Edge]):
           target_object: Object to project onto
           direction: Parallel projection direction. Defaults to None.
           center: Conical center of projection. Defaults to None.
-          target_object: Shape:
-          direction: VectorLike:  (Default value = None)
-          center: VectorLike:  (Default value = None)
+          hit (Hit | Callable, optional): which of the projections to keep, or a
+              selector called with the projected wires, nearest first, returning
+              those to keep. Defaults to Hit.ALL.
 
         Returns:
           : Projected Edge(s)
@@ -3487,7 +3953,9 @@ class Edge(Mixin1D[TopoDS_Edge]):
           ValueError: Only one of direction or center must be provided
 
         """
-        projected_wires = Wire(self).project_to_shape(target_object, direction, center)
+        projected_wires = Wire(self).project_to_shape(
+            target_object, direction, center, hit
+        )
         return projected_wires.edges()
 
     def reversed(self, reconstruct: bool = False) -> Edge:
@@ -3508,13 +3976,90 @@ class Edge(Mixin1D[TopoDS_Edge]):
         assert isinstance(self._wrapped, TopoDS_Edge)
 
         if reconstruct:
-            first, last = BRep_Tool.Range_s(self._wrapped)
-            curve = BRep_Tool.Curve_s(self._wrapped, first, last)
+            curve, first, last = BRep_Tool.Curve_s(self._wrapped)
             first = curve.ReversedParameter(first)
             last = curve.ReversedParameter(last)
             topods_edge = BRepBuilderAPI_MakeEdge(curve.Reversed(), last, first).Edge()
         else:
             topods_edge = TopoDS.Edge(self.wrapped.Reversed())
+        return self._copied(lambda _: topods_edge, keep_history=False)
+
+    def to_analytic(self, tolerance: float = TOLERANCE) -> Edge:
+        """to_analytic
+
+        This edge as a line, a circular arc or an elliptical arc, if it is one.
+
+        The kernel often describes a curve as a BSPLINE where a simpler one
+        would do: a straight edge of a projected view, or an arc that has been
+        through a conversion. Such an edge is replaced here by one of the same
+        shape, ends and direction whose :attr:`geom_type` says what it is. A
+        line is tried first, then a circle, then an ellipse.
+
+        An edge that is not one of these within ``tolerance``, or is already a
+        line or a conic, is returned as it is, so this can be applied to any
+        edge.
+
+        Args:
+            tolerance (float, optional): how far the edge may be from the line,
+                circle or ellipse that replaces it. Defaults to TOLERANCE.
+
+        Raises:
+            ValueError: the edge is empty
+
+        Returns:
+            Edge: the analytic edge, or this edge if it has no analytic form
+        """
+        if self.is_empty:
+            raise ValueError("Can't find the analytic form of an empty edge")
+
+        if self.geom_type in (
+            GeomType.LINE,
+            GeomType.CIRCLE,
+            GeomType.ELLIPSE,
+            GeomType.HYPERBOLA,
+            GeomType.PARABOLA,
+        ):
+            return self
+
+        start, middle, end = (self.position_at(u).to_pnt() for u in (0, 0.5, 1))
+
+        line = gp_Lin()
+        if ShapeAnalysis_CanonicalRecognition(self.wrapped).IsLine(tolerance, line):
+            topods_edge = BRepBuilderAPI_MakeEdge(start, end).Edge()
+            return self._copied(lambda _: topods_edge, keep_history=False)
+
+        circle = gp_Circ()
+        conic: gp_Circ | gp_Elips | None = circle
+        if not ShapeAnalysis_CanonicalRecognition(self.wrapped).IsCircle(
+            tolerance, circle
+        ):
+            conic = _ellipse_through(self, tolerance)
+        if conic is None:
+            return self
+
+        # The conic's parameter runs counter clockwise about its axis. Where the
+        # edge runs the other way, turn the axis over rather than the edge.
+        u_start = ElCLib.Parameter_s(conic, start)
+        if self.is_closed:
+            span = 2 * pi
+            u_check = ElCLib.Parameter_s(conic, self.position_at(0.25).to_pnt())
+            clockwise = (u_check - u_start) % (2 * pi) > pi
+        else:
+            span = (ElCLib.Parameter_s(conic, end) - u_start) % (2 * pi)
+            u_check = ElCLib.Parameter_s(conic, middle)
+            clockwise = (u_check - u_start) % (2 * pi) > span
+        if clockwise:
+            frame = conic.Position()
+            conic.SetPosition(
+                gp_Ax2(
+                    frame.Location(), frame.Direction().Reversed(), frame.XDirection()
+                )
+            )
+            u_start = ElCLib.Parameter_s(conic, start)
+            if not self.is_closed:
+                span = 2 * pi - span
+
+        topods_edge = BRepBuilderAPI_MakeEdge(conic, u_start, u_start + span).Edge()
         return self._copied(lambda _: topods_edge, keep_history=False)
 
     def trim(self, start: float | VectorLike, end: float | VectorLike) -> Edge:
@@ -3541,17 +4086,13 @@ class Edge(Mixin1D[TopoDS_Edge]):
         start_point = self.position_at(start_u)
 
         # Convert the normalized edge parameters into curve parameters
-        comp_curve_start, parm_start, _ = self._occt_param_at(start_u)
+        _comp_curve_start, parm_start, _ = self._occt_param_at(start_u)
         _comp_curve_end, parm_end, _ = self._occt_param_at(end_u)
 
         # Rebuild the edge
         trimmed_edge = Edge(
             BRepBuilderAPI_MakeEdge(
-                BRep_Tool.Curve_s(
-                    self.wrapped,
-                    comp_curve_start.FirstParameter(),
-                    comp_curve_start.LastParameter(),
-                ),
+                BRep_Tool.Curve_s(self.wrapped)[0],
                 *sorted([parm_start, parm_end]),
             ).Edge()
         )
@@ -3586,7 +4127,7 @@ class Edge(Mixin1D[TopoDS_Edge]):
 
         start_u = Mixin1D._to_param(self, start, "start")
 
-        new_curve = BRep_Tool.Curve_s(self.wrapped, *BRep_Tool.Range_s(self.wrapped))
+        new_curve = BRep_Tool.Curve_s(self.wrapped)[0]
 
         # Create an adaptor for the curve
         adaptor_curve = GeomAdaptor_Curve(new_curve)
@@ -3880,11 +4421,60 @@ class Wire(Mixin1D[TopoDS_Wire]):
 
             edges = placed_edges
 
+        # The kernel merges end vertices that coincide within tolerance but are
+        # not shared, and which vertex survives varies between runs and
+        # platforms. Substitute the first in input order so the result repeats.
+        #
+        # A vertex is only substituted where the tolerance of the one kept
+        # reaches it, so that the kept vertex still lies on the end of each
+        # edge it now closes. The kernel also merges vertices further apart
+        # than that, up to the sum of their two tolerances, by making a new
+        # vertex of larger tolerance between them. Those joins, and an edge so
+        # short that its own two ends would merge, are left as they are: there
+        # the choice of vertex is back in the hands of the kernel and may still
+        # vary between runs and platforms.
+        vertices = [
+            vertex
+            for edge in edges
+            if not edge.is_empty
+            for vertex in (
+                TopExp.FirstVertex_s(edge.wrapped),
+                TopExp.LastVertex_s(edge.wrapped),
+            )
+        ]
+        points = [BRep_Tool.Pnt_s(vertex) for vertex in vertices]
+        tolerances = [BRep_Tool.Tolerance_s(vertex) for vertex in vertices]
+        tree = cKDTree(
+            np.reshape([(point.X(), point.Y(), point.Z()) for point in points], (-1, 3))
+        )
+        first = list(range(len(vertices)))
+        # pairs come as (i, j) with i < j; give each j its earliest match
+        for i, j in sorted(
+            tree.query_pairs(max(tolerances, default=0.0)), key=lambda p: p[::-1]
+        ):
+            kept = first[i]
+            other_end = j ^ 1  # the two ends of an edge are listed together
+            if (
+                first[j] == j
+                and points[kept].Distance(points[j]) <= tolerances[kept]
+                and (
+                    first[other_end] != kept or vertices[j].IsSame(vertices[other_end])
+                )
+            ):
+                first[j] = kept
+        reshaper = BRepTools_ReShape()
+        for vertex, index in zip(vertices, first):
+            if not vertex.IsSame(vertices[index]):
+                reshaper.Replace(
+                    vertex.Oriented(ta.TopAbs_FORWARD),
+                    vertices[index].Oriented(ta.TopAbs_FORWARD),
+                )
+
         wire_builder = BRepBuilderAPI_MakeWire()
-        combined_edges = List_TopoDS_Shape()
+        combined_edges = NCollection_List[TopoDS_Shape]()
         for edge in edges:
             if not edge.is_empty:
-                combined_edges.Append(edge.wrapped)
+                combined_edges.Append(reshaper.Apply(edge.wrapped))
         wire_builder.Add(combined_edges)
 
         wire_builder.Build()
@@ -3917,18 +4507,17 @@ class Wire(Mixin1D[TopoDS_Wire]):
             ShapeList[Wire]: Wires
         """
 
-        edges_in = HSequence_TopoDS_Shape()
-        wires_out = HSequence_TopoDS_Shape()
+        edges_in = NCollection_HSequence[TopoDS_Shape]()
 
         for edge in [e for w in wires for e in w.edges()]:
             if not edge.is_empty:
                 edges_in.Append(edge.wrapped)
 
-        ShapeAnalysis_FreeBounds.ConnectEdgesToWires_s(edges_in, tol, False, wires_out)
+        wires_out = ShapeAnalysis_FreeBounds.ConnectEdgesToWires_s(edges_in, tol, False)
 
         wires = ShapeList()
-        for i in range(wires_out.Length()):
-            wires.append(Wire(tcast(TopoDS_Wire, downcast(wires_out.Value(i + 1)))))
+        for wire_out in wires_out:
+            wires.append(Wire(tcast(TopoDS_Wire, downcast(wire_out))))
 
         return wires
 
@@ -3954,15 +4543,19 @@ class Wire(Mixin1D[TopoDS_Wire]):
         return Wire([circle_edge])
 
     @classmethod
-    def make_convex_hull(cls, edges: Iterable[Edge], tolerance: float = 1e-3) -> Wire:
+    def make_convex_hull(
+        cls, limits: Iterable[Edge | Vertex | VectorLike], tolerance: float = 1e-3
+    ) -> Wire:
         """make_convex_hull
 
-        Create a wire of minimum length enclosing all of the provided edges.
+        Create a wire of minimum length enclosing all of the provided edges and
+        points. A point on the hull becomes a sharp corner.
 
         Note that edges can't overlap each other.
 
         Args:
-            edges (Iterable[Edge]): edges defining the convex hull
+            limits (Iterable[Edge | Vertex | VectorLike]): edges and points, given
+                as vertices or as coordinates, defining the convex hull
             tolerance (float): allowable error as a fraction of each edge length.
                 Defaults to 1e-3.
 
@@ -3994,19 +4587,24 @@ class Wire(Mixin1D[TopoDS_Wire]):
         #     ]
         # ):
         #     raise ValueError("edges overlap")
-        edges = list(edges)
+        limits = list(limits)
         fragments_per_edge = int(2 / tolerance)
         points_lookup = {}  # lookup from point index to edge/position on edge
-        points = []  # convex hull point cloud
+        points: list[Vector] = []  # convex hull point cloud
 
         # Create points along each edge and the lookup structure
-        for edge_index, edge in enumerate(edges):
+        for edge_index, edge in enumerate(limits):
+            if not isinstance(edge, Edge):
+                # Never trimmed: both hull facets through a point share its index
+                points_lookup[len(points)] = (edge_index, 0.0)
+                points.append(Vector(edge))
+                continue
             for i in range(fragments_per_edge):
                 param = i / (fragments_per_edge - 1)
-                points.append(tuple(edge.position_at(param))[:2])
-                points_lookup[edge_index * fragments_per_edge + i] = (edge_index, param)
+                points_lookup[len(points)] = (edge_index, param)
+                points.append(edge.position_at(param))
 
-        convex_hull = ConvexHull(points)
+        convex_hull = ConvexHull([tuple(point)[:2] for point in points])
 
         # Filter the fragments
         connecting_edge_data = []
@@ -4055,13 +4653,11 @@ class Wire(Mixin1D[TopoDS_Wire]):
             trim_data[edge_index] = f_points
 
         connecting_edges = [
-            Edge.make_line(
-                edges[line[0][0]] @ line[0][1], edges[line[1][0]] @ line[1][1]
-            )
+            Edge.make_line(points[line[0][2]], points[line[1][2]])
             for line in connecting_edge_data
         ]
         trimmed_edges = [
-            edges[edge_index].trim(
+            tcast(Edge, limits[edge_index]).trim(
                 points_lookup[trim_pair[0]][1], points_lookup[trim_pair[1]][1]
             )
             for edge_index, trim_pairs in trim_data.items()
@@ -4178,6 +4774,21 @@ class Wire(Mixin1D[TopoDS_Wire]):
 
     # ---- Instance Methods ----
 
+    def _split_parts(self, split_result: TopoDS_Shape) -> list[TopoDS_Shape]:
+        """A split wire is one connected wire, its halves sharing the section
+        vertices, so the pieces to classify by side are its edges"""
+        return _topods_entities(split_result, "Edge")
+
+    def _split_side(self, parts: list[TopoDS_Shape]) -> list[TopoDS_Shape]:
+        """The edges on one side of a split joined into a wire per connected
+        run"""
+        if not parts:
+            return parts
+        return [
+            wire.wrapped
+            for wire in Wire.combine(Edge(TopoDS.Edge(part)) for part in parts)
+        ]
+
     def chamfer_2d(
         self,
         distance: float,
@@ -4208,9 +4819,9 @@ class Wire(Mixin1D[TopoDS_Wire]):
         unchamfered_face = _make_topods_face_from_wires(self.wrapped)
         chamfer_builder = BRepFilletAPI_MakeFillet2d(unchamfered_face)
 
-        vertex_edge_map = (
-            IndexedDataMap_TopoDS_Shape_List_TopoDS_Shape_TopTools_ShapeMapHasher()
-        )
+        vertex_edge_map = NCollection_IndexedDataMap[
+            TopoDS_Shape, NCollection_List[TopoDS_Shape], TopTools_ShapeMapHasher
+        ]()
         TopExp.MapShapesAndAncestors_s(
             unchamfered_face, ta.TopAbs_VERTEX, ta.TopAbs_EDGE, vertex_edge_map
         )
@@ -4220,8 +4831,7 @@ class Wire(Mixin1D[TopoDS_Wire]):
                 continue
             edge_list = vertex_edge_map.FindFromKey(v.wrapped)
 
-            # Only the two ends are wanted; iterating the kernel list through
-            # Python is slow (see kernel.list_shapes), so take them directly
+            # Only the two ends are wanted, so take them directly
             edges = (
                 Edge(tcast(TopoDS_Edge, downcast(edge_list.First()))),
                 Edge(tcast(TopoDS_Edge, downcast(edge_list.Last()))),
@@ -4243,7 +4853,7 @@ class Wire(Mixin1D[TopoDS_Wire]):
         shape_fix.Perform()
         chamfered_face = downcast(shape_fix.Shape())
         if not isinstance(chamfered_face, TopoDS_Face):
-            raise RuntimeError("An internal error occured creating the chamfer")
+            raise RuntimeError("An internal error occurred creating the chamfer")
         # Return the outer wire
         result = Wire(BRepTools.OuterWire_s(chamfered_face))
         return result._made_by(
@@ -4268,7 +4878,7 @@ class Wire(Mixin1D[TopoDS_Wire]):
         explorer = BRepTools_WireExplorer(self.wrapped)
 
         edge_list: ShapeList[Edge] = ShapeList()
-        explored = Map_TopoDS_Shape_TopTools_ShapeMapHasher()
+        explored = NCollection_Map[TopoDS_Shape, TopTools_ShapeMapHasher]()
         while explorer.More():
             explored_edge = explorer.Current()
             explored.Add(explored_edge)
@@ -4315,20 +4925,24 @@ class Wire(Mixin1D[TopoDS_Wire]):
             raise ValueError(f"Wire is not planar {self}")
 
         # Force the wire to Plane.XY for the fillet operation
-        filleted_wire = wire_pln.to_local_coords(self)
+        filleted_wire: Wire = tcast(Wire, wire_pln.to_local_coords(self))
         record = ShapeHistory.from_relocation(self.wrapped, filleted_wire.wrapped)
         for vertex in vertices:
-            vertex_local = wire_pln.to_local_coords(vertex)
+            vertex_local: Vertex = tcast(Vertex, wire_pln.to_local_coords(vertex))
             current_vertex = filleted_wire.vertices().sort_by_distance(vertex_local)[0]
-            if (Vector(current_vertex) - Vector(vertex_local)).length > TOLERANCE:
+            if (current_vertex.center() - vertex_local.center()).length > TOLERANCE:
                 raise ValueError(f"Could not find fillet vertex on wire: {vertex}")
             before_corner = filleted_wire
-            filleted_wire = _fillet_wire_corner(filleted_wire, current_vertex, radius)
+            filleted_wire = _fillet_wire_corner(
+                filleted_wire, current_vertex, radius, original_vertex=vertex
+            )
             if filleted_wire is not before_corner:
                 record.merge(filleted_wire._history)
 
         # Return the filleted wire to the wire plane
-        globalized_filleted_wire: Wire = wire_pln.from_local_coords(filleted_wire)
+        globalized_filleted_wire: Wire = tcast(
+            Wire, wire_pln.from_local_coords(filleted_wire)
+        )
         record.merge(
             ShapeHistory.from_relocation(
                 filleted_wire.wrapped, globalized_filleted_wire.wrapped
@@ -4386,6 +5000,47 @@ class Wire(Mixin1D[TopoDS_Wire]):
             raise ValueError("Can't get geom adaptor of empty wire")
 
         return BRepAdaptor_CompCurve(self.wrapped)
+
+    def _continuous_location(
+        self, distance: float, position_mode: PositionMode
+    ) -> Location:
+        """The corrected frame carried along the wire from its start
+
+        The frame at the start of each edge has a roll of its own about the
+        tangent, so the frames of two edges can't be compared directly. Along
+        one edge the roll cancels: the motion from its start to a point on it
+        is the same however its frame is rolled. The frame at the start of the
+        wire is therefore carried by the motion along each edge in turn, which
+        is how the kernel carries a section swept along the wire.
+        """
+        remaining = distance
+        if position_mode == PositionMode.PARAMETER:
+            remaining *= self.length
+        remaining = min(max(remaining, 0.0), self.length)
+
+        carried = self._continuous_frames()
+        edge, frame = next(carried)
+        for following in carried:
+            if remaining <= edge.length:
+                break
+            remaining -= edge.length
+            edge, frame = following
+        start = edge.location_at(0, frame_method=FrameMethod.CORRECTED)
+        here = edge.location_at(
+            min(remaining, edge.length), PositionMode.LENGTH, FrameMethod.CORRECTED
+        )
+        return here * start.inverse() * frame
+
+    def _continuous_frames(self) -> Iterator[tuple[Edge, Location]]:
+        """Each edge of the wire in order, with the corrected frame carried to
+        its start from the start of the wire, see :meth:`_continuous_location`"""
+        frame = None
+        for edge in self.order_edges():
+            start = edge.location_at(0, frame_method=FrameMethod.CORRECTED)
+            frame = start if frame is None else frame
+            yield edge, frame
+            end = edge.location_at(1, frame_method=FrameMethod.CORRECTED)
+            frame = end * start.inverse() * frame
 
     def order_edges(self) -> ShapeList[Edge]:
         """Return the edges in self ordered by wire direction and orientation"""
@@ -4520,12 +5175,12 @@ class Wire(Mixin1D[TopoDS_Wire]):
             closest_topods_edge = tcast(
                 TopoDS_Edge, downcast(extrema.SupportOnShape2(1))
             )
-            closest_topods_edge_param = extrema.ParOnEdgeS2(1)[0]
+            closest_topods_edge_param = extrema.ParOnEdgeS2(1)
         elif supp_type == BRepExtrema_SupportType.BRepExtrema_IsVertex:
             v_hit = tcast(TopoDS_Vertex, downcast(extrema.SupportOnShape2(1)))
-            vertex_edge_map = (
-                IndexedDataMap_TopoDS_Shape_List_TopoDS_Shape_TopTools_ShapeMapHasher()
-            )
+            vertex_edge_map = NCollection_IndexedDataMap[
+                TopoDS_Shape, NCollection_List[TopoDS_Shape], TopTools_ShapeMapHasher
+            ]()
             TopExp.MapShapesAndAncestors_s(
                 self.wrapped, ta.TopAbs_VERTEX, ta.TopAbs_EDGE, vertex_edge_map
             )
@@ -4653,13 +5308,18 @@ class Wire(Mixin1D[TopoDS_Wire]):
         target_object: Shape,
         direction: VectorLike | None = None,
         center: VectorLike | None = None,
+        hit: Hit | Callable[[ShapeList[Wire]], Iterable[Wire]] = Hit.ALL,
     ) -> ShapeList[Wire]:
         """Project Wire
 
         Project a Wire onto a Shape generating new wires on the surfaces of the object
         one and only one of `direction` or `center` must be provided. Note that one or
         more wires may be generated depending on the topology of the target object and
-        location/direction of projection.
+        location/direction of projection; they come back nearest first, and ``hit``
+        keeps all of them, the nearest, the farthest, or the visible ones, what a
+        viewer behind the wire looking along the direction sees. For any other
+        selection ``hit`` may be a callable given the wires, nearest first, that
+        returns those to keep.
 
         To avoid flipping the normal of a face built with the projected wire the orientation
         of the output wires are forced to be the same as self.
@@ -4668,15 +5328,16 @@ class Wire(Mixin1D[TopoDS_Wire]):
           target_object: Object to project onto
           direction: Parallel projection direction. Defaults to None.
           center: Conical center of projection. Defaults to None.
-          target_object: Shape:
-          direction: VectorLike:  (Default value = None)
-          center: VectorLike:  (Default value = None)
+          hit (Hit | Callable, optional): which of the projections to keep, or a
+              selector called with the wires, nearest first, returning those to
+              keep. Defaults to Hit.ALL. Hit.VISIBLE needs a direction.
 
         Returns:
           : Projected wire(s)
 
         Raises:
           ValueError: Only one of direction or center must be provided
+          ValueError: Hit.VISIBLE needs a direction
 
         """
         if self.is_empty or not target_object:
@@ -4690,6 +5351,16 @@ class Wire(Mixin1D[TopoDS_Wire]):
             center_point = Vector(center)
         else:
             raise ValueError("Provide exactly one of direction or center")
+
+        if hit == Hit.VISIBLE:
+            if direction_vector is None:
+                raise ValueError("Hit.VISIBLE needs a direction, not a center")
+            # The silhouette module builds its results from Edge and Wire, so
+            # it sits above this one and cannot be imported at module level
+            # pylint: disable=import-outside-toplevel
+            from .silhouette import visible_curves
+
+            return visible_curves(self, target_object, direction_vector)
 
         # Project the wire on the target object
         if direction_vector is not None:
@@ -4754,6 +5425,13 @@ class Wire(Mixin1D[TopoDS_Wire]):
             )
             output_wires = ShapeList([w[0] for w in output_wires_distances])
 
+        if callable(hit):
+            output_wires = ShapeList(hit(output_wires))
+        elif hit == Hit.NEAREST:
+            output_wires = output_wires[:1]
+        elif hit == Hit.FARTHEST:
+            output_wires = output_wires[-1:]
+
         # Clean the wires remove cases where projection artificially split edges
         cleaned_wires = ShapeList([w.clean() for w in output_wires])
 
@@ -4786,7 +5464,7 @@ class Wire(Mixin1D[TopoDS_Wire]):
         Collapse this wire into a single BSpline edge (internal use).
 
         Concatenates the wire's constituent edges—**in topological order**—into one
-        `Geom_BSplineCurve` using OCP/OCCT's `GeomConvert_CompCurveToBSplineCurve`.
+        `Geom_BSplineCurve` using OCCT's `GeomConvert_CompCurveToBSplineCurve`.
         Degenerate edges are skipped. The resulting topology is a **single Edge**;
         former junctions between original edges become **internal spline knots**
         (C0 corners) but **not vertices**.
@@ -4825,8 +5503,7 @@ class Wire(Mixin1D[TopoDS_Wire]):
             if BRep_Tool.Degenerated_s(topods_edge):
                 wire_explorer.Next()
                 continue
-            param_min, param_max = BRep_Tool.Range_s(topods_edge)
-            new_curve = BRep_Tool.Curve_s(topods_edge, float(), float())
+            new_curve, param_min, param_max = BRep_Tool.Curve_s(topods_edge)
             trimmed_curve = Geom_TrimmedCurve(new_curve, param_min, param_max)
 
             # Append this edge's trimmed curve into the composite spline.
@@ -4912,18 +5589,17 @@ def edges_to_wires(edges: Iterable[Edge], tol: float = 1e-6) -> ShapeList[Wire]:
 
     """
 
-    edges_in = HSequence_TopoDS_Shape()
-    wires_out = HSequence_TopoDS_Shape()
+    edges_in = NCollection_HSequence[TopoDS_Shape]()
 
     for edge in edges:
         if not edge.is_empty:
             edges_in.Append(edge.wrapped)
-    ShapeAnalysis_FreeBounds.ConnectEdgesToWires_s(edges_in, tol, False, wires_out)
+    wires_out = ShapeAnalysis_FreeBounds.ConnectEdgesToWires_s(edges_in, tol, False)
 
     wires: ShapeList[Wire] = ShapeList()
-    for i in range(wires_out.Length()):
-        # wires.append(Wire(downcast(wires_out.Value(i + 1))))
-        wires.append(Wire(TopoDS.Wire(wires_out.Value(i + 1))))
+    for wire_out in wires_out:
+        # wires.append(Wire(downcast(wire_out)))
+        wires.append(Wire(TopoDS.Wire(wire_out)))
 
     return wires
 
@@ -5052,8 +5728,8 @@ def _dihedral_convexity(
     """
     curve = BRepAdaptor_Curve(edge)
     first, last = curve.FirstParameter(), curve.LastParameter()
-    pcurve1 = BRep_Tool.CurveOnSurface_s(edge, face1, first, last)
-    pcurve2 = BRep_Tool.CurveOnSurface_s(edge, face2, first, last)
+    pcurve1 = BRep_Tool.CurveOnSurface_s(edge, face1)[0]
+    pcurve2 = BRep_Tool.CurveOnSurface_s(edge, face2)[0]
     reversed_in_face2 = (
         _edge_as_bounded_by(face2, edge).Orientation()
         == TopAbs_Orientation.TopAbs_REVERSED
@@ -5112,31 +5788,25 @@ def topo_explore_connected_faces(
         raise ValueError("edge has no valid parent")
 
     # make a edge --> faces mapping
-    edge_face_map = (
-        IndexedDataMap_TopoDS_Shape_List_TopoDS_Shape_TopTools_ShapeMapHasher()
-    )
+    edge_face_map = NCollection_IndexedDataMap[
+        TopoDS_Shape, NCollection_List[TopoDS_Shape], TopTools_ShapeMapHasher
+    ]()
     TopExp.MapShapesAndAncestors_s(
         parent.wrapped, ta.TopAbs_EDGE, ta.TopAbs_FACE, edge_face_map
     )
 
     # Find the parent's own copy of the edge - the map keys on TShape and
     # Location, so a moved edge isn't found by Contains
-    parent_edge = find_same_topods(
-        edge.wrapped,
-        (edge_face_map.FindKey(i + 1) for i in range(edge_face_map.Extent())),
-    )
+    parent_edge = find_same_topods(edge.wrapped, edge_face_map)
     if parent_edge is None:
         return []
     relocation = relocation_between(parent_edge, edge.wrapped)
 
     # Query the map and select only unique faces
-    unique_face_map = IndexedMap_TopoDS_Shape_TopTools_ShapeMapHasher()
-    for face in list_shapes(edge_face_map.FindFromKey(parent_edge)):
+    unique_face_map = NCollection_IndexedMap[TopoDS_Shape, TopTools_ShapeMapHasher]()
+    for face in list(edge_face_map.FindFromKey(parent_edge)):
         unique_face_map.Add(face)
-    return [
-        TopoDS.Face(unique_face_map(i + 1).Moved(relocation))
-        for i in range(unique_face_map.Extent())
-    ]
+    return [TopoDS.Face(face.Moved(relocation)) for face in unique_face_map]
 
 
 Shape.register_shape_constructor(ta.TopAbs_EDGE, Edge)

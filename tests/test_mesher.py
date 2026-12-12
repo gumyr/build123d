@@ -20,8 +20,8 @@ from build123d.topology import Compound, Part, Solid
 from build123d.geometry import Axis, Color, Location, Plane, Vector, VectorLike
 from build123d.joints import RigidJoint
 from build123d.mesher import Mesher
-from OCP.BRep import BRep_Tool
-from OCP.TopLoc import TopLoc_Location
+from nanocct.BRep import BRep_Tool
+from nanocct.TopLoc import TopLoc_Location
 
 
 def temp_3mf_file():
@@ -254,7 +254,7 @@ class TestAddShape(DirectApiTestCase):
             RigidJoint("out", box, Location((2, 0, 0)))
             RigidJoint("in", box, Location())
         for box, following in zip(boxes, boxes[1:]):
-            box.joints["out"].connect_to(following.joints["in"])
+            box.joints["out"].attach(following.joints["in"])
         exporter = Mesher()
         exporter.add_shape(Compound(children=boxes))
         self.assertEqual(exporter.mesh_count, 200)

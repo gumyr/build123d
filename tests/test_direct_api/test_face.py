@@ -32,12 +32,16 @@ import random
 import unittest
 from unittest.mock import MagicMock, PropertyMock, patch
 
-from OCP.BRep import BRep_Tool
-from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeFace
-from OCP.gp import gp_Ax3, gp_Dir, gp_Pnt
-from OCP.Geom import Geom_RectangularTrimmedSurface
-from OCP.Geom import Geom_CylindricalSurface, Geom_OffsetSurface, Geom_ToroidalSurface
-from OCP.StdFail import StdFail_NotDone
+from nanocct.BRep import BRep_Tool
+from nanocct.BRepBuilderAPI import BRepBuilderAPI_MakeFace
+from nanocct.gp import gp_Ax3, gp_Dir, gp_Pnt
+from nanocct.Geom import Geom_RectangularTrimmedSurface
+from nanocct.Geom import (
+    Geom_CylindricalSurface,
+    Geom_OffsetSurface,
+    Geom_ToroidalSurface,
+)
+from nanocct.StdFail import StdFail_NotDone
 
 from build123d.build_common import GridLocations, Locations, PolarLocations
 from build123d.build_enums import (
@@ -48,6 +52,7 @@ from build123d.build_enums import (
     GeomType,
     Keep,
     Mode,
+    SweepFrame,
     Unit,
 )
 from build123d.build_line import BuildLine
@@ -113,24 +118,21 @@ class TestFace(unittest.TestCase):
         rect = Face.make_rect(1, 1)
         self.assertAlmostEqual(rect.volume, 0, 5)
 
-    def test_project_to_face_with_compound_boolean_result(self):
+    def test_project_through_two_faces_gives_a_face_per_surface(self):
         source = Face.make_rect(1, 1, Plane.XY.offset(1))
-        target = Face.make_rect(3, 3)
-        boolean_result = Compound(
+        target = Compound(
             children=[
-                Face.make_rect(1, 1),
-                Face.make_rect(1, 1, Plane.XY.offset(-1)),
+                Face.make_rect(3, 3),
+                Face.make_rect(3, 3, Plane.XY.offset(-1)),
             ]
         )
 
-        with patch(
-            "build123d.topology.two_d._topods_bool_op",
-            return_value=boolean_result.wrapped,
-        ):
-            projected = source.project_to_shape(target, (0, 0, -1))
+        projected = source.project_to_shape(target, (0, 0, -1))
 
         self.assertEqual(len(projected), 2)
         self.assertTrue(all(isinstance(face, Face) for face in projected))
+        self.assertAlmostEqual(projected[0].center().Z, 0, 5)
+        self.assertAlmostEqual(projected[1].center().Z, -1, 5)
 
     def test_split_by_perimeter(self):
         def area_of(shape_or_shapes):
@@ -410,7 +412,7 @@ class TestFace(unittest.TestCase):
             Solid.make_cylinder(1, 1).faces().filter_by(GeomType.CYLINDER)[0].is_planar
         )
         # Some of these faces have geom_type BSPLINE but are planar
-        mount = Solid.make_loft(
+        mount = Solid.loft(
             [
                 Rectangle((1 + 16 + 4), 20, align=(Align.MIN, Align.CENTER)).wire(),
                 Pos(1, 0, 4)
@@ -612,6 +614,32 @@ class TestFace(unittest.TestCase):
         square = Face.make_rect(10, 10)
         self.assertTrue(square.is_inside((1, 1)))
         self.assertFalse(square.is_inside((20, 1)))
+        # by normalized surface parameters, the boundary included
+        ring = Face.make_rect(10, 10) - Face.make_rect(4, 4)
+        self.assertTrue(ring.is_inside(0.1, 0.5))
+        self.assertFalse(ring.is_inside(0.5, 0.5))
+        self.assertTrue(ring.is_inside(0.3, 0.5))  # on the hole's edge
+        self.assertTrue(ring.is_inside(u=0.1, v=0.5, tolerance=1e-3))
+        with self.assertRaises(ValueError):
+            ring.is_inside(u=0.1)
+
+    def test_interior_point(self):
+        square = Face.make_rect(10, 10)
+        self.assertAlmostEqual(square.interior_point(), (0, 0, 0), 5)
+        # the centre of a ring is in its hole
+        ring = Face.make_rect(10, 10) - Face.make_rect(4, 4)
+        self.assertFalse(ring.is_inside(ring.center()))
+        self.assertTrue(ring.is_inside(ring.interior_point()))
+        # and of a crescent off to its concave side
+        crescent = Circle(10).face() - Pos(5, 0) * Circle(8).face()
+        self.assertTrue(crescent.is_inside(crescent.interior_point()))
+        # a curved face whose parameter range is cut away at its centre
+        top = (Box(10, 10, 10) - Cylinder(2, 20)).faces().sort_by(Axis.Z)[-1]
+        self.assertTrue(top.is_inside(top.interior_point()))
+        side = Cylinder(5, 10).faces().filter_by(GeomType.CYLINDER)[0]
+        self.assertTrue(side.is_inside(side.interior_point()))
+        sliver = Face.make_rect(10, 0.001)
+        self.assertTrue(sliver.is_inside(sliver.interior_point()))
 
     def test_import_stl(self):
         torus = Solid.make_torus(10, 1)
@@ -1028,6 +1056,64 @@ class TestFace(unittest.TestCase):
         with self.assertRaises(ValueError):
             Face.sweep(edge, Polyline((0, 0), (0.1, 0), (0.2, 0.1)))
 
+    def test_sweep_tolerance(self):
+        # A circle swept along a helix covers its circumference times the path length
+        path = Edge.make_helix(5, 20, 10)
+        profile = (path ^ 0) * Edge.make_circle(1)
+        exact = 2 * math.pi * path.length
+        self.assertAlmostEqual(Face.sweep(profile, path).area, exact, 4)
+        loose = Face.sweep(profile, path, tolerance=1e-2)
+        self.assertGreater(abs(loose.area - exact), 1e-3)
+
+    def test_sweep_orientation(self):
+        # A radial line kept level along a helix sweeps out a helicoid
+        path = Edge.make_helix(5, 20, 10)
+        profile = Edge.make_line((10, 0, 0), (12, 0, 0))
+        lead = 5 / (2 * math.pi)
+
+        def swept_to(radius: float) -> float:
+            reach = radius * math.sqrt(radius**2 + lead**2)
+            return 4 * math.pi * (reach + lead**2 * math.asinh(radius / lead))
+
+        helicoid = swept_to(12) - swept_to(10)
+        axis = Edge.make_line((0, 0, 0), (0, 0, 20))
+
+        for orientation in (
+            {"frame": SweepFrame.FRENET},
+            {"guide": axis},
+            {"binormal": (0, 0, 1)},
+        ):
+            with self.subTest(orientation=list(orientation)):
+                swept = Face.sweep(profile, path, **orientation)
+                self.assertAlmostEqual(swept.area, helicoid, 4)
+        self.assertGreater(abs(Face.sweep(profile, path).area - helicoid), 1)
+
+        # A fixed frame keeps the profile parallel to itself
+        arc = Edge.make_circle(10, start_angle=0, end_angle=60)
+        for orientation in ({"normal": (0, 0, 1)}, {"frame": SweepFrame.FIXED}):
+            with self.subTest(orientation=list(orientation)):
+                fixed = Face.sweep(profile, arc, **orientation)
+                self.assertAlmostEqual(fixed.area, 20 * math.sin(math.radians(60)), 4)
+
+    def test_sweep_multi(self):
+        path = Edge.make_helix(5, 20, 10)
+        start = Edge.make_line((10, 0, 0), (12, 0, 0))
+        end = Edge.make_line((10, 0, 20), (14, 0, 20))
+        axis = Edge.make_line((0, 0, 0), (0, 0, 20))
+        for orientation in ({"frame": SweepFrame.FRENET}, {"guide": axis}):
+            with self.subTest(orientation=list(orientation)):
+                swept = Face.sweep_multi([start, end], path, **orientation)
+                self.assertIsInstance(swept, Face)
+                self.assertEqual(len(swept.faces()), 1)
+                widest = swept.edges().sort_by(Axis.Z)[-1]
+                self.assertAlmostEqual(widest.length, 4, 5)
+                # wider than the start all the way round, narrower than the end
+                self.assertTrue(554.4 < swept.area < 1150.6)
+        with self.assertRaises(ValueError):
+            Face.sweep_multi(
+                [start, Polyline((10, 0, 20), (14, 0, 20), (14, 0, 21))], path
+            )
+
     def test_make_surface_patch(self):
         m1 = Spline((0, 0), (1, 0), (10, 0, -10))
         m2 = Spline((0, 0), (0, 1), (0, 10, -10))
@@ -1084,9 +1170,38 @@ class TestFace(unittest.TestCase):
 
         self.assertAlmostEqual(patch4.area, 164.618, 3)
 
+    def test_make_surface_patch_interior_edges(self):
+        corners = [(0, 0), (10, 0), (10, 10), (0, 10)]
+        perimeter = [
+            Edge.make_line(a, b) for a, b in zip(corners, corners[1:] + corners[:1])
+        ]
+        crest = Edge.make_three_point_arc((2, 5), (5, 5, 3), (8, 5))
+        spine = Edge.make_three_point_arc((0, 5), (5, 5, 3), (10, 5))
+        for interior_edge in (crest, spine):
+            patch = Face.make_surface_patch(
+                edge_constraints=perimeter, interior_edges=[interior_edge]
+            )
+            self.assertEqual(len(patch.edges()), 4)
+            self.assertAlmostEqual(patch.distance_to(interior_edge @ 0.5), 0, 3)
+
+        # Ends on the circle's seam vertex; as a perimeter edge it would be
+        # chained into the boundary and cut the patch in half
+        circle = Edge.make_circle(5)
+        arc = Edge.make_three_point_arc((-5, 0), (0, 0, 3), (5, 0))
+        patch = Face.make_surface_patch(edge_constraints=[circle], interior_edges=[arc])
+        self.assertEqual(len(patch.edges()), 1)
+        self.assertAlmostEqual(patch.distance_to(arc @ 0.5), 0, 3)
+        self.assertGreater(patch.area, math.pi * 5**2)
+
     def test_make_surface_patch_error_checking(self):
         with self.assertRaises(RuntimeError):
             Face.make_surface_patch(edge_constraints=[Edge.make_line((0, 0), (1, 0))])
+
+        # Interior edges alone don't bound anything
+        with self.assertRaises(RuntimeError):
+            Face.make_surface_patch(
+                interior_edges=[Edge.make_three_point_arc((0, 0), (1, 1, 1), (2, 0))]
+            )
 
         with self.assertRaises(RuntimeError):
             Face.make_surface_patch(edge_constraints=[])
@@ -1516,6 +1631,31 @@ class TestFace(unittest.TestCase):
         # Invalid
         self.assertIsNone(Face.make_rect(1, 1).axis_of_rotation)
 
+    def test_extrusion_direction_property(self):
+        profile = Spline((0, 0, 0), (1, 1, 0), (2, 0, 0))
+        swept = Face.extrude(profile, (0, 1, 3))
+        self.assertEqual(swept.geom_type, GeomType.EXTRUSION)
+        direction = swept.extrusion_direction
+        self.assertAlmostEqual(direction.length, 1, 5)
+        self.assertAlmostEqual(abs(direction.dot(Vector(0, 1, 3).normalized())), 1, 5)
+
+        # Geom_RectangularTrimmedSurface and Geom_OffsetSurface are unwrapped
+        trim_surf = Geom_RectangularTrimmedSurface(
+            swept.geom_adaptor(), 0.2, 0.8, 0.5, 2.5
+        )
+        trim_face = Face(BRepBuilderAPI_MakeFace(trim_surf, 1e-6).Face())
+        self.assertAlmostEqual(abs(trim_face.extrusion_direction.dot(direction)), 1, 5)
+        off_surf = Geom_OffsetSurface(swept.geom_adaptor(), 0.1)
+        off_face = Face(BRepBuilderAPI_MakeFace(off_surf, 1e-6).Face())
+        self.assertAlmostEqual(abs(off_face.extrusion_direction.dot(direction)), 1, 5)
+
+        # Other surfaces and nothing have no extrusion direction
+        self.assertIsNone(Face.make_rect(1, 1).extrusion_direction)
+        self.assertIsNone(
+            Cylinder(1, 1).faces().filter_by(GeomType.CYLINDER)[0].extrusion_direction
+        )
+        self.assertIsNone(Face().extrusion_direction)
+
     def test_is_convex_concave(self):
 
         with BuildPart() as open_box:
@@ -1623,26 +1763,33 @@ class TestFace(unittest.TestCase):
             Face().wrap(planar_edge, target)
 
     def test_wrap_across_the_seam(self):
-        """A face over the seam comes back as a shell of one face per period,
-        and the shell thickens and fuses as one solid"""
+        """A face over the seam comes back as one face, which thickens and
+        fuses into the solid"""
         cylinder = Cylinder(5, 10)
         surface = cylinder.faces().filter_by(GeomType.CYLINDER)[0]
         target = surface.location_at(0.0, 0.5, x_dir=(0, 1, 0))
         planar = (Rectangle(6, 3) - Circle(0.8)).face()
         wrapped = surface.wrap(planar, target)
-        self.assertIsInstance(wrapped, Shell)
-        self.assertEqual(len(wrapped.faces()), 2)
+        self.assertIsInstance(wrapped, Face)
         self.assertAlmostEqual(wrapped.area, planar.area, 4)
         raised = Solid.thicken(wrapped, 0.5)
         self.assertTrue(raised.is_valid)
         embossed = cylinder.fuse(raised)
         self.assertTrue(embossed.is_valid)
-        self.assertGreater(embossed.volume, cylinder.volume)
+        self.assertAlmostEqual(
+            embossed.volume, cylinder.volume + planar.area * 0.5, delta=0.5
+        )
+        # a helical band running over a turn is a shell of a face per period
+        band = Face(Polyline((0, 0), (3, 0), (43, 4), (40, 4), close=True))
+        helical = surface.wrap(band, target)
+        self.assertIsInstance(helical, Shell)
+        self.assertEqual(len(helical.faces()), 2)
+        self.assertAlmostEqual(helical.area, band.area, 4)
         # a wire gets a vertex where it crosses the seam
         outline = surface.wrap(planar.outer_wire(), target)
         self.assertTrue(outline.is_closed)
         self.assertEqual(len(outline.edges()), 6)
-        # but not a whole turn
+        # but not more than a whole turn
         with self.assertRaisesRegex(ValueError, "whole turn"):
             surface.wrap(Rectangle(40, 2).face(), target)
 
@@ -1667,6 +1814,20 @@ class TestFace(unittest.TestCase):
         # the planar faces are left where they were
         self.assertEqual([f.center() for f in text.faces()], before)
         self.assertEqual(surface.wrap_faces([], path), [])
+
+    def test_wrap_faces_round_a_closed_path(self):
+        # two squares 10 apart, started near the end of a circle round a cylinder
+        cylinder = Solid.make_cylinder(10, 20).faces().filter_by(GeomType.CYLINDER)[0]
+        circle = Wire([Edge.make_circle(10, Plane.XY.offset(10))])
+        squares = [Pos(x, 0) * Rectangle(2, 2).face() for x in (1, 11)]
+        first, second = cylinder.wrap_faces(squares, circle, 0.9)
+        # the second would land past the end, and is carried on from the start
+        for square, along in (
+            (first, 0.9 + 1 / circle.length),
+            (second, 11 / circle.length - 0.1),
+        ):
+            self.assertLess(abs(square.center() - circle @ along), 0.1)
+            self.assertAlmostEqual(square.area, 4, 4)
 
     def test_revolve(self):
         l1 = Edge.make_line((3, 0), (3, 2))

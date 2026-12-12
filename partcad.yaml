@@ -2,7 +2,7 @@
 # See https://partcad.org/ and https://github.com/openvmp/partcad for more information.
 
 desc: Examples of parts defined with build123d
-url: https://github.com/gumyr/build123d
+url: https://github.com/build123d/build123d
 partcad: ">=0.5.22"
 pythonRequirements:
   - ocp_vscode

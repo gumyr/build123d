@@ -1,4 +1,6 @@
 from io import BytesIO, StringIO
+import ctypes
+from math import pi, sqrt
 import os
 from os import fsencode, fsdecode
 import unittest
@@ -11,8 +13,8 @@ from typing import Callable
 from unittest.mock import MagicMock, patch
 
 import pytest
-from OCP.BRepMesh import BRepMesh_IncrementalMesh
-from OCP.TopoDS import TopoDS_Edge
+from nanocct.BRepMesh import BRepMesh_IncrementalMesh
+from nanocct.TopoDS import TopoDS_Edge
 
 from build123d import (
     BuildLine,
@@ -115,6 +117,32 @@ class ImportSVG(unittest.TestCase):
 
         self.assertEqual(builder_name, "builder")
 
+    def test_import_svg_as_buildline_code_preserves_circular_arc_sweep(self):
+        """SVG's large-arc and sweep flags select one of four circular arcs."""
+        radius_component = 10 / sqrt(2)
+        for large, sweep, middle in (
+            (0, 0, 10 - radius_component),
+            (0, 1, radius_component),
+            (1, 0, -radius_component),
+            (1, 1, 10 + radius_component),
+        ):
+            with self.subTest(large=large, sweep=sweep):
+                svg = self.tmp_path / "arc.svg"
+                svg.write_text(
+                    '<svg xmlns="http://www.w3.org/2000/svg">'
+                    f'<path d="M 10 0 A 10 10 0 {large} {sweep} 0 10"/>'
+                    "</svg>",
+                    encoding="utf-8",
+                )
+                code, name = import_svg_as_buildline_code(svg)
+                namespace = {}
+                exec(code, namespace)
+                (arc,) = namespace[name].edges()
+                self.assertAlmostEqual(arc.length, (1 + 2 * large) * 5 * pi)
+                self.assertLess(
+                    (arc.position_at(0.5) - Vector(middle, middle, 0)).length, 1e-7
+                )
+
     def test_import_svg(self):
         svg_file = Path(__file__).parent / "../tests/svg_import_test.svg"
         for tag in ["id", "inkscape:label"]:
@@ -187,6 +215,11 @@ class ImportBREP(unittest.TestCase):
             with self.subTest(binary=binary):
                 with self.assertRaises(ValueError):
                     import_brep(BytesIO(b"not a brep"), binary=binary)
+        # The kernel complains about the garbage on the C++ stdout, which
+        # pytest only captures if it is flushed before the test ends;
+        # otherwise the lines leak out after the run.
+        c_runtime = ctypes.cdll.msvcrt if os.name == "nt" else ctypes.CDLL(None)
+        c_runtime.fflush(None)
 
     def test_stream_round_trip(self):
         box = Solid.make_box(1, 2, 3)
@@ -346,6 +379,29 @@ class ImportSTEP(unittest.TestCase):
         by_label = {c.label: c for c in imported.children[0].children}
         self.assertEqual(tuple(by_label["sphere"].color), (1, 0, 0, 1))
         self.assertEqual(tuple(by_label["box"].color), (0, 0, 1, 1))
+
+    def test_roundtrip_label_punctuation_preserved(self):
+        # Regression test for #1548: import_step must not rewrite printable
+        # punctuation (spaces, ".", "(", ")") in labels to underscores.
+        a = Solid.make_box(1, 1, 1)
+        a.label = "box.front (a)"
+        b = Solid.make_sphere(1)
+        b.label = "Hylle - test"
+        root = Compound(children=[a, b])
+        export_step(root, self.tmp_path / "test.step")
+        imported = import_step(self.tmp_path / "test.step")
+        self.assertEqual(
+            sorted(c.label for c in imported.children),
+            ["Hylle - test", "box.front (a)"],
+        )
+
+    def test_label_path_separator_replaced_on_import(self):
+        # a "/" separates the levels of a label path, so a label cannot hold one
+        part = Solid.make_box(1, 1, 1)
+        part.label = "left/right (a)"
+        export_step(Compound(children=[part]), self.tmp_path / "test.step")
+        imported = import_step(self.tmp_path / "test.step")
+        self.assertEqual([c.label for c in imported.children], ["left_right (a)"])
 
     def test_roundtrip_component_color_overrides_parent(self):
         c1 = Solid.make_sphere(1)

@@ -35,6 +35,7 @@ from typing import overload
 
 import numpy as np
 from scipy.optimize import minimize
+from typing_extensions import deprecated
 
 from build123d.build_common import BaseObject, flatten_sequence
 from build123d.build_enums import (
@@ -160,6 +161,7 @@ class BaseCurveObject(Curve, BaseObject):
         self.mode = mode
         super().__init__(curve.wrapped)
 
+
 class BaseLineObject(Wire, BaseObject):
     """BaseLineObject specialized for Wire.
 
@@ -174,6 +176,7 @@ class BaseLineObject(Wire, BaseObject):
         self.mode = mode
         super().__init__(curve.wrapped)
 
+
 class BaseEdgeObject(Edge, BaseObject):
     """BaseEdgeObject specialized for Edge.
 
@@ -187,6 +190,7 @@ class BaseEdgeObject(Edge, BaseObject):
     def __init__(self, curve: Edge, mode: Mode = Mode.ADD):
         self.mode = mode
         super().__init__(curve.wrapped)
+
 
 class Airfoil(BaseLineObject):
     """
@@ -245,7 +249,6 @@ class Airfoil(BaseLineObject):
         # - x is the distance along the chord (0 at the leading edge, 1 at the trailing edge),
         # - t is the maximum thickness as a fraction of the chord (e.g. 0.12 for a NACA 2412),
         # - yₜ gives the half-thickness at each chordwise location.
-
 
         m, p, t = Airfoil.parse_naca4(airfoil_code)
 
@@ -625,9 +628,9 @@ class CenterArc(BaseEdgeObject):
             if not trimmed_arc and not trimmed_arc2:
                 raise ValueError(f"CenterArc doesn't intersect arc limit {arc_size}")
 
-            arc = ShapeList(
-                [a for a in [trimmed_arc, trimmed_arc2] if a]
-            ).sort_by(Edge.length)[0]
+            arc = ShapeList([a for a in [trimmed_arc, trimmed_arc2] if a]).sort_by(
+                Edge.length
+            )[0]
 
         super().__init__(arc, mode=mode)
 
@@ -869,7 +872,6 @@ class ConstrainedArcs(BaseCurveObject):
         *args,
         **kwargs,
     ):
-
 
         selector = kwargs.pop("selector", lambda arcs: arcs)
         mode = kwargs.pop("mode", Mode.ADD)
@@ -1189,22 +1191,30 @@ class EllipticalCenterArc(BaseEdgeObject):
                 else AngularDirection.CLOCKWISE
             )
 
-            curve = Edge.make_ellipse(
-                x_radius=x_radius,
-                y_radius=y_radius,
-                start_angle=start_angle,
-                end_angle=end_a,
-                angular_direction=direction,
-            ).rotate(Axis.Z, rotation).translate(center_pnt)
+            curve = (
+                Edge.make_ellipse(
+                    x_radius=x_radius,
+                    y_radius=y_radius,
+                    start_angle=start_angle,
+                    end_angle=end_a,
+                    angular_direction=direction,
+                )
+                .rotate(Axis.Z, rotation)
+                .translate(center_pnt)
+            )
 
         else:
             # The whole ellipse, beginning and ending at the start of the arc
-            curve = Edge.make_ellipse(
-                x_radius=x_radius,
-                y_radius=y_radius,
-                start_angle=start_angle,
-                end_angle=start_angle + 360.0,
-            ).rotate(Axis.Z, rotation).translate(center_pnt)
+            curve = (
+                Edge.make_ellipse(
+                    x_radius=x_radius,
+                    y_radius=y_radius,
+                    start_angle=start_angle,
+                    end_angle=start_angle + 360.0,
+                )
+                .rotate(Axis.Z, rotation)
+                .translate(center_pnt)
+            )
 
             trimmed_curve = curve.trim_to_other(arc_factor)
             trimmed_curve2 = curve.reversed(reconstruct=True).trim_to_other(arc_factor)
@@ -1231,7 +1241,14 @@ class EllipticalStartArc(BaseEdgeObject):
         start_tangent (VectorLike): tangent at start point
         x_radius (float): x radius of the ellipse (along the x-axis of plane)
         y_radius (float): y radius of the ellipse (along the y-axis of plane)
-        arc_size (float): angular size of arc (negative to change direction)
+        arc_size (float | Shape | Axis | Location | Plane | VectorLike): angular size
+            of arc (negative to change direction) or an arc limit.
+
+            When a limit object is provided instead of a numeric angular size,
+            EllipticalStartArc follows the ellipse from the start point in both
+            directions, trims each at its first intersection with the limit, and
+            returns the one requiring the shortest travel from the start. If
+            neither intersects the limit, a ValueError is raised.
         start_angle (float): angular position of the start point
         major_axis_dir (VectorLike): direction of ellipse x-axis
         mode (Mode, optional): combination mode. Defaults to Mode.ADD
@@ -1248,7 +1265,7 @@ class EllipticalStartArc(BaseEdgeObject):
         start_tangent: VectorLike,
         x_radius: float,
         y_radius: float,
-        arc_size: float,
+        arc_size: float | Shape | Axis | Location | Plane | VectorLike,
         *,
         start_angle: float | None = None,
         major_axis_dir: VectorLike | None = None,
@@ -1257,7 +1274,6 @@ class EllipticalStartArc(BaseEdgeObject):
         def proj_to_plane(v: Vector, n: Vector) -> Vector:
             n = n.normalized()
             return v - n * v.dot(n)
-
 
         start_pnt = Vector(start_pnt)
 
@@ -1316,16 +1332,36 @@ class EllipticalStartArc(BaseEdgeObject):
             raise ValueError("Either start_angle or major_axis_dir must be provided")
 
         pln = Plane(pln_origin, x_dir=pln_x_dir, z_dir=pln_normal)
-        end_angle = start_angle + arc_size
+        arc_factor = Vector(arc_size) if isinstance(arc_size, Sequence) else arc_size
 
-        direction = (
-            AngularDirection.COUNTER_CLOCKWISE
-            if arc_size >= 0
-            else AngularDirection.CLOCKWISE
-        )
-        arc = Edge.make_ellipse(
-            x_radius, y_radius, pln, start_angle, end_angle, direction
-        )
+        if isinstance(arc_factor, (int, float)):
+            end_angle = start_angle + arc_factor
+
+            direction = (
+                AngularDirection.COUNTER_CLOCKWISE
+                if arc_factor >= 0
+                else AngularDirection.CLOCKWISE
+            )
+            arc = Edge.make_ellipse(
+                x_radius, y_radius, pln, start_angle, end_angle, direction
+            )
+        else:
+            # The whole ellipse, beginning and ending at the start of the arc
+            ellipse = Edge.make_ellipse(
+                x_radius, y_radius, pln, start_angle, start_angle + 360.0
+            )
+            trimmed_arc = ellipse.trim_to_other(arc_factor)
+            trimmed_arc2 = ellipse.reversed(reconstruct=True).trim_to_other(arc_factor)
+
+            if not trimmed_arc and not trimmed_arc2:
+                raise ValueError(
+                    f"EllipticalStartArc doesn't intersect arc limit {arc_size}"
+                )
+
+            arc = ShapeList([a for a in (trimmed_arc, trimmed_arc2) if a]).sort_by(
+                Edge.length
+            )[0]
+
         super().__init__(arc, mode=mode)
 
 
@@ -1377,12 +1413,16 @@ class ParabolicCenterArc(BaseEdgeObject):
                 else AngularDirection.CLOCKWISE
             )
 
-            curve = Edge.make_parabola(
-                focal_length=focal_length,
-                start_angle=start_angle,
-                end_angle=end_a,
-                angular_direction=direction,
-            ).rotate(Axis.Z, rotation).translate(vertex_pnt)
+            curve = (
+                Edge.make_parabola(
+                    focal_length=focal_length,
+                    start_angle=start_angle,
+                    end_angle=end_a,
+                    angular_direction=direction,
+                )
+                .rotate(Axis.Z, rotation)
+                .translate(vertex_pnt)
+            )
 
         else:
 
@@ -1470,13 +1510,17 @@ class HyperbolicCenterArc(BaseEdgeObject):
                 else AngularDirection.CLOCKWISE
             )
 
-            curve = Edge.make_hyperbola(
-                x_radius=x_radius,
-                y_radius=y_radius,
-                start_angle=start_angle,
-                end_angle=end_a,
-                angular_direction=direction,
-            ).rotate(Axis.Z, rotation).translate(center_pnt)
+            curve = (
+                Edge.make_hyperbola(
+                    x_radius=x_radius,
+                    y_radius=y_radius,
+                    start_angle=start_angle,
+                    end_angle=end_a,
+                    angular_direction=direction,
+                )
+                .rotate(Axis.Z, rotation)
+                .translate(center_pnt)
+            )
 
         else:
 
@@ -1753,14 +1797,14 @@ class JernArc(BaseEdgeObject):
             When a limit object is provided instead of a numeric angular size, JernArc
             constructs the valid tangent arc(s) from the given start point and tangent,
             trims them at their first intersection with the limit, and returns the one
-            requiring the shortest travel from the start unless clockwise selects a
-            direction. If the selected arc does not intersect the limit, a ValueError
-            is raised.
+            requiring the shortest travel from the start unless angular_direction
+            selects a direction. If the selected arc does not intersect the limit, a
+            ValueError is raised.
+        angular_direction (AngularDirection, optional): the direction of travel
+            to an arc limit, as seen looking down on the plane of the arc. Not valid
+            with a numeric arc size, whose sign sets the direction. Defaults to None
+            (shortest travel).
         mode (Mode, optional): combination mode. Defaults to Mode.ADD
-        clockwise (bool | None, optional): select the direction for a limit object.
-            None keeps the shortest-travel behavior. True selects clockwise and False
-            selects counterclockwise, viewed from the positive-normal side toward the
-            construction plane. This parameter is not valid with a numeric arc size.
 
     Attributes:
         start (Vector): start point
@@ -1776,9 +1820,8 @@ class JernArc(BaseEdgeObject):
         tangent: VectorLike,
         radius: float,
         arc_size: float | Shape | Axis | Location | Plane | VectorLike,
+        angular_direction: AngularDirection | None = None,
         mode: Mode = Mode.ADD,
-        *,
-        clockwise: bool | None = None,
     ):
 
         start = Vector(start)
@@ -1794,8 +1837,8 @@ class JernArc(BaseEdgeObject):
 
         arc_factor = Vector(arc_size) if isinstance(arc_size, Sequence) else arc_size
         if isinstance(arc_factor, (int, float)):
-            if clockwise is not None:
-                raise ValueError("clockwise can only be used with an arc limit")
+            if angular_direction is not None:
+                raise ValueError("angular_direction can only be used with an arc limit")
             arc_direction = copysign(1.0, arc_factor)
             arc_untrimed_size = arc_factor
         else:
@@ -1815,6 +1858,8 @@ class JernArc(BaseEdgeObject):
                 z_dir=arc_normal,
             )
             arc = Edge.make_circle(radius, circle_plane)
+            if arc.tangent_at(0).dot(start_tangent) < 0:
+                arc = arc.reversed(reconstruct=True)
             center_point2 = start + start_tangent.rotate(
                 Axis(start, arc_normal), -arc_direction * 90
             ) * abs(radius)
@@ -1831,9 +1876,12 @@ class JernArc(BaseEdgeObject):
             arc = Edge.make_tangent_arc(start, start_tangent, end_of_arc)
 
         if not isinstance(arc_factor, (int, float)):
-            arc_candidates = (
-                [arc, arc2] if clockwise is None else [arc2 if clockwise else arc]
-            )
+            if angular_direction is None:
+                arc_candidates = [arc, arc2]
+            elif angular_direction == AngularDirection.CLOCKWISE:
+                arc_candidates = [arc2]
+            else:
+                arc_candidates = [arc]
             trimmed_arcs = [
                 candidate.trim_to_other(arc_factor) for candidate in arc_candidates
             ]
@@ -1842,11 +1890,8 @@ class JernArc(BaseEdgeObject):
             if not trimmed_edges:
                 raise ValueError(f"JernArc doesn't intersect arc limit {arc_size}")
 
-            if clockwise is None:
-                arcs = ShapeList(trimmed_edges).sort_by(Edge.length)
-                arc = arcs[0]  # pylint: disable=no-member
-            else:
-                arc = trimmed_edges[0]
+            arcs = ShapeList(trimmed_edges).sort_by(Edge.length)
+            arc = arcs[0]  # pylint: disable=no-member
         self.center_point = arc.arc_center
         self.end_of_arc = arc.position_at(1)  # pylint: disable=no-member
 
@@ -1873,7 +1918,6 @@ class Line(BaseEdgeObject):
         if len(points) != 2:
             raise ValueError("Line requires two pts")
 
-
         points_localized = _localize(*points)
 
         lines_pts = [Vector(p) for p in points_localized]
@@ -1882,8 +1926,17 @@ class Line(BaseEdgeObject):
         super().__init__(new_edge, mode=mode)
 
 
+@deprecated(
+    "IntersectingLine is deprecated; use "
+    "PolarLine(start, other, direction=direction) instead."
+)
 class IntersectingLine(BaseEdgeObject):
     """Intersecting Line Object: Line
+
+    .. deprecated::
+        Use :class:`~objects_curve.PolarLine` instead, with the object to
+        intersect as its ``length``:
+        ``PolarLine(start, other, direction=direction)``.
 
     Create a straight line defined by a point/direction pair and another line to intersect.
 
@@ -2175,9 +2228,7 @@ class Spline(BaseEdgeObject):
         spline_pts = _localize(*points)
 
         if tangents:
-            spline_tangents = [
-                Vector(tangent).normalized() for tangent in tangents
-            ]
+            spline_tangents = [Vector(tangent).normalized() for tangent in tangents]
         else:
             spline_tangents = None
 

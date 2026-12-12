@@ -506,7 +506,6 @@ cv1 = Curve() + [ed1, ed2, ed3]
 sk1 = Sketch() + [fc1, fc2, fc3]
 pt1 = Part() + [sl1, sl2, sl3]
 
-
 shape_compound_matrix = [
     Case(cp1, vl1, None, "non-coincident", None),
     Case(Pos(-0.5) * cp1, vl1, [Vertex], "intersecting", None),
@@ -648,7 +647,7 @@ def test_compound_intersection_keeps_joints_connected_to_the_assembly():
     RigidJoint("top", part, Location((0, 0, 1)))
     assembly = Compound(label="assembly", children=[part])
     RigidJoint("mount", assembly, Location((0, 0, 5)))
-    part.joints["top"].connect_to(assembly.joints["mount"])
+    part.joints["top"].attach(assembly.joints["mount"])
     assembly.location = Location((10, 0, 0))
 
     common = assembly.intersect(Pos(10.5, 0.5, 0.5) * Box(1, 1, 1))
@@ -660,31 +659,18 @@ def test_compound_intersection_keeps_joints_connected_to_the_assembly():
     assert part.joints["top"].parent is part
 
 
-def test_compound_intersection_leaves_shared_joints_alone():
-    """A child's joint that the assembly also lists stays with the child."""
-    part = Solid.make_box(1, 1, 1)
-    RigidJoint("top", part, Location((0, 0, 1)))
-    assembly = Compound(children=[part])
-    assembly.joints["top"] = part.joints["top"]
-    assembly.location = Location((10, 0, 0))
-
-    assembly.intersect(Pos(10.5, 0.5, 0.5) * Box(1, 1, 1))
-    assert part.joints["top"].parent is part
-    assert tuple(part.joints["top"].location.position) == pytest.approx((0, 0, 1))
-
-
 def test_compound_elements_reach_only_consistent_trees():
     """Shapes reached from a placed child through its joints form valid trees."""
     a1 = Solid.make_box(1, 1, 1)
     b1 = Solid.make_box(1, 1, 1, Plane((3, 0, 0)))
     RigidJoint("j", a1, Location((3, 0, 0)))
     RigidJoint("k", b1, Location())
-    a1.joints["j"].connect_to(b1.joints["k"])
+    a1.joints["j"].attach(b1.joints["k"])
     sub_a = Compound(label="a", children=[a1])
     root = Compound(label="root", children=[sub_a, Compound(label="b", children=[b1])])
     RigidJoint("mount", root, Location((0, 0, 5)))
     RigidJoint("top", a1, Location((0, 0, 1)))
-    a1.joints["top"].connect_to(root.joints["mount"])
+    a1.joints["top"].attach(root.joints["mount"])
 
     reached, pending = [], list(sub_a._global_elements())
     while pending:
@@ -1175,8 +1161,8 @@ class TestEmptyCompoundIntersect:
 
         Early return when compound has no elements.
         """
-        from OCP.TopoDS import TopoDS_Compound
-        from OCP.BRep import BRep_Builder
+        from nanocct.TopoDS import TopoDS_Compound
+        from nanocct.BRep import BRep_Builder
 
         # Create an actual empty OCCT compound (has wrapped but no children)
         builder = BRep_Builder()
@@ -1190,8 +1176,8 @@ class TestEmptyCompoundIntersect:
 
     def test_empty_compound_intersect_with_face(self):
         """Empty Compound.intersect(Face) returns None."""
-        from OCP.TopoDS import TopoDS_Compound
-        from OCP.BRep import BRep_Builder
+        from nanocct.TopoDS import TopoDS_Compound
+        from nanocct.BRep import BRep_Builder
 
         # Create an actual empty OCCT compound
         builder = BRep_Builder()

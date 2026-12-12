@@ -52,7 +52,7 @@ import itertools
 import warnings
 from abc import ABC, abstractmethod
 from collections import deque
-from collections.abc import Callable, Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from functools import reduce
 from math import inf
 from typing import (
@@ -64,24 +64,23 @@ from typing import (
     NoReturn,
     Protocol,
     SupportsIndex,
-    TypeVar,
     Union,
 )
 from typing import cast as tcast
 from typing import overload
 
 import numpy as np
-import OCP.GeomAbs as ga
-import OCP.TopAbs as ta
+import nanocct.GeomAbs as ga
+import nanocct.TopAbs as ta
 from anytree import NodeMixin, RenderTree
 from IPython.lib.pretty import RepresentationPrinter, pretty
-from OCP.Bnd import Bnd_OBB
-from OCP.BOPAlgo import BOPAlgo_GlueEnum
-from OCP.BRep import BRep_TEdge, BRep_Tool
-from OCP.BRepAdaptor import BRepAdaptor_Curve, BRepAdaptor_Surface
-from OCP.GCPnts import GCPnts_AbscissaPoint
-from OCP.GeomAdaptor import GeomAdaptor_Curve
-from OCP.BRepAlgoAPI import (
+from nanocct.Bnd import Bnd_OBB
+from nanocct.BOPAlgo import BOPAlgo_GlueEnum
+from nanocct.BRep import BRep_TEdge
+from nanocct.BRepAdaptor import BRepAdaptor_Curve, BRepAdaptor_Surface
+from nanocct.GCPnts import GCPnts_AbscissaPoint
+from nanocct.GeomAdaptor import GeomAdaptor_Curve
+from nanocct.BRepAlgoAPI import (
     BRepAlgoAPI_BooleanOperation,
     BRepAlgoAPI_Common,
     BRepAlgoAPI_Cut,
@@ -89,7 +88,7 @@ from OCP.BRepAlgoAPI import (
     BRepAlgoAPI_Section,
     BRepAlgoAPI_Splitter,
 )
-from OCP.BRepBuilderAPI import (
+from nanocct.BRepBuilderAPI import (
     BRepBuilderAPI_Copy,
     BRepBuilderAPI_GTransform,
     BRepBuilderAPI_MakeFace,
@@ -100,28 +99,38 @@ from OCP.BRepBuilderAPI import (
     BRepBuilderAPI_Transform,
     BRepBuilderAPI_Transformed,
 )
-from OCP.BRepCheck import BRepCheck_Analyzer
-from OCP.BRepExtrema import BRepExtrema_DistShapeShape
-from OCP.BRepGProp import BRepGProp, BRepGProp_Face
-from OCP.BRepIntCurveSurface import BRepIntCurveSurface_Inter
-from OCP.BRepMesh import BRepMesh_IncrementalMesh
-from OCP.BRepPrimAPI import BRepPrimAPI_MakeHalfSpace
-from OCP.BRepTools import BRepTools
-from OCP.gce import gce_MakeLin
-from OCP.GeomAPI import GeomAPI_ProjectPointOnSurf
-from OCP.GeomLib import GeomLib_IsPlanarSurface
-from OCP.gp import gp_Ax1, gp_Ax2, gp_Dir, gp_Pnt, gp_Trsf, gp_TrsfForm, gp_Vec, gp_XYZ
-from OCP.GProp import GProp_GProps
-from OCP.ShapeAnalysis import ShapeAnalysis_Curve, ShapeAnalysis_Shell
-from OCP.ShapeCustom import ShapeCustom, ShapeCustom_RestrictionParameters
-from OCP.ShapeFix import ShapeFix_Shape
-from OCP.ShapeUpgrade import ShapeUpgrade_UnifySameDomain
-from OCP.Standard import Standard_Failure
-from OCP.TopAbs import TopAbs_Orientation, TopAbs_ShapeEnum
-from OCP.TopExp import TopExp, TopExp_Explorer
-from OCP.TopLoc import TopLoc_Location
-from OCP.TopoDS import (
-    TopoDS,
+from nanocct.BRepCheck import BRepCheck_Analyzer
+from nanocct.BRepExtrema import BRepExtrema_DistShapeShape
+from nanocct.BRepGProp import BRepGProp, BRepGProp_Face
+from nanocct.BRepIntCurveSurface import BRepIntCurveSurface_Inter
+from nanocct.BRepMesh import BRepMesh_IncrementalMesh
+from nanocct.BRepPrimAPI import BRepPrimAPI_MakeHalfSpace
+from nanocct.BRepTools import BRepTools
+from nanocct.gce import gce_MakeLin
+from nanocct.GeomAPI import GeomAPI_ProjectPointOnSurf
+from nanocct.GeomLib import GeomLib_IsPlanarSurface
+from nanocct.gp import (
+    gp_Ax1,
+    gp_Ax2,
+    gp_Dir,
+    gp_Pnt,
+    gp_Trsf,
+    gp_TrsfForm,
+    gp_Vec,
+    gp_XYZ,
+)
+from nanocct.GProp import GProp_GProps
+from nanocct.ShapeAnalysis import ShapeAnalysis_Curve, ShapeAnalysis_Shell
+from nanocct.ShapeCustom import ShapeCustom, ShapeCustom_RestrictionParameters
+from nanocct.ShapeFix import ShapeFix_Shape
+
+# OCCT #1541 workaround; back to nanocct.ShapeUpgrade once OCCT is fixed
+from nanocct.AddOns.ShapeClean import ShapeUpgrade_UnifySameDomain
+from nanocct.Standard import Standard_Failure
+from nanocct.TopAbs import TopAbs_Orientation, TopAbs_ShapeEnum
+from nanocct.TopExp import TopExp, TopExp_Explorer
+from nanocct.TopLoc import TopLoc_Location
+from nanocct.TopoDS import (
     TopoDS_Builder,
     TopoDS_Compound,
     TopoDS_Edge,
@@ -133,12 +142,14 @@ from OCP.TopoDS import (
     TopoDS_Vertex,
     TopoDS_Wire,
 )
-from OCP.collections import (
-    IndexedDataMap_TopoDS_Shape_List_TopoDS_Shape_TopTools_ShapeMapHasher,
+from nanocct import TopoDS
+from nanocct.NCollection import (
+    NCollection_IndexedDataMap,
+    NCollection_List,
 )
-from OCP.collections import List_TopoDS_Shape
-from OCP.TopTools import TopTools_ShapeMapHasher
-from typing_extensions import Self, deprecated
+from nanocct.TopTools import TopTools_ShapeMapHasher
+from nanocct.BRep import BRep_Tool
+from typing_extensions import Self, TypeVar, deprecated
 
 from bd_materials import FinishedMaterial, resolve as resolve_material
 
@@ -172,10 +183,10 @@ from build123d.geometry import (
 from build123d.pack_utils import _pack2d
 
 from .history import ShapeHistory
-from .kernel import list_shapes
 
 if TYPE_CHECKING:  # pragma: no cover
     from build123d.build_part import BuildPart  # pylint: disable=R0801
+    from build123d.build_sheet import BuildSheet
 
     from .composite import Compound  # pylint: disable=R0801
     from .one_d import Edge, Wire  # pylint: disable=R0801
@@ -185,7 +196,7 @@ if TYPE_CHECKING:  # pragma: no cover
 
 Shapes = Literal["Vertex", "Edge", "Wire", "Face", "Shell", "Solid", "Compound"]
 TrimmingTool = Union[Plane, "Shell", "Face"]
-TOPODS = TypeVar("TOPODS", bound=TopoDS_Shape)
+TOPODS = TypeVar("TOPODS", bound=TopoDS_Shape, default=Any)
 CalcFn = Callable[[TopoDS_Shape, GProp_GProps], None]
 CompositeFactory = Callable[[Iterable["Shape"]], "Shape"]
 ShapeConstructor = Callable[[Any], "Shape"]
@@ -204,7 +215,7 @@ class Shape(NodeMixin, Generic[TOPODS]):
         parent (Compound, optional): assembly parent. Defaults to None.
 
     Attributes:
-        wrapped (TopoDS_Shape): the OCP object
+        wrapped (TopoDS_Shape): the OCCT object
         label (str): user assigned label
         color (Color): object color
         joints (dict[str:Joint]): dictionary of joints bound to this object (Solid only)
@@ -386,7 +397,7 @@ class Shape(NodeMixin, Generic[TOPODS]):
 
     @property
     def wrapped(self):
-        """OCP TopoDS object"""
+        """OCCT TopoDS object"""
         return self._wrapped
 
     @wrapped.setter
@@ -621,9 +632,9 @@ class Shape(NodeMixin, Generic[TOPODS]):
             shape = shape_stack.pop(0)
 
             # Create an empty indexed data map to store the edges and their corresponding faces.
-            shape_map = (
-                IndexedDataMap_TopoDS_Shape_List_TopoDS_Shape_TopTools_ShapeMapHasher()
-            )
+            shape_map = NCollection_IndexedDataMap[
+                TopoDS_Shape, NCollection_List[TopoDS_Shape], TopTools_ShapeMapHasher
+            ]()
 
             # Fill the map with edges and their associated faces in the given shape. Each edge in
             # the map is associated with a list of faces that share that edge.
@@ -637,9 +648,9 @@ class Shape(NodeMixin, Generic[TOPODS]):
 
             # Iterate over the edges in the map and checks if each edge is non-degenerate and has
             # exactly two faces associated with it.
-            for i in range(shape_map.Extent()):
+            for key, faces in shape_map.items():
                 # Access each edge in the map sequentially
-                edge = TopoDS.Edge(shape_map.FindKey(i + 1))
+                edge = TopoDS.Edge(key)
 
                 # A degenerate edge, such as the pole of a sphere or the apex of a
                 # cone, has no length and belongs to one face only, so it is skipped.
@@ -649,7 +660,7 @@ class Shape(NodeMixin, Generic[TOPODS]):
                 # Check if the current edge has exactly two faces associated with it. If not,
                 # it means the edge is not shared by exactly two faces, indicating that the
                 # shape is not manifold.
-                if shape_map.FindFromIndex(i + 1).Extent() != 2:
+                if faces.Extent() != 2:
                     return False
 
             # In a closed shell each edge is used once in each direction; faces
@@ -1265,6 +1276,7 @@ class Shape(NodeMixin, Generic[TOPODS]):
 
         if SkipClean.clean:
             new_shape = new_shape.clean()
+        self.copy_attributes_to(new_shape, ["wrapped", "_NodeMixin__children"])
 
         return new_shape
 
@@ -1294,10 +1306,18 @@ class Shape(NodeMixin, Generic[TOPODS]):
 
         As with ``copy.copy``, the copy stands outside any assembly, and the
         copy of an assembly is an assembly whose compound is rebuilt from its
-        copied children, so the two share geometry. The record of how the
-        shape was made names the original's kernel sub-shapes and is left
-        behind.
+        copied children, so the two share geometry. The copy shares nothing
+        with the original, and keeps what the original's children shared
+        with each other: the halves of a split hold one cut face between
+        them, and so do their copies, so the copy counts the same vertices,
+        edges and faces as the original. The record of how the shape was
+        made names the original's kernel sub-shapes and is left behind.
         """
+        # One kernel copy of every leaf at once, so that a sub-shape two
+        # leaves share is copied once and stays shared between their copies
+        copier = BRepBuilderAPI_Copy(
+            _make_topods_compound_from_shapes(leaf.wrapped for leaf in self.leaves)
+        )
 
         def kernel_copy(node: Shape) -> TopoDS_Shape:
             if node.children:  # rebuilt from the copied children
@@ -1308,7 +1328,7 @@ class Shape(NodeMixin, Generic[TOPODS]):
                 unplaced = node.wrapped.Located(TopLoc_Location())
                 copied = BRepBuilderAPI_Copy(unplaced).Shape()
                 return copied.Located(node.wrapped.Location())
-            return BRepBuilderAPI_Copy(node.wrapped).Shape()
+            return copier.ModifiedShape(node.wrapped)
 
         return self._copied(kernel_copy, memo, deep=True, keep_history=False)
 
@@ -1398,8 +1418,15 @@ class Shape(NodeMixin, Generic[TOPODS]):
         for original, placed in self._placed_pairs(result):
             if "joints" in original.__dict__:  # only the classes that can have joints
                 placed.joints = copy.deepcopy(original.joints, copies)
-                for joint in placed.joints.values():
-                    joint.parent = placed
+                JointDict._adopt(placed)
+        # A joint copies its connection by reference. One connected to a joint
+        # of another copied node is connected to that joint's copy instead.
+        for _, placed in self._placed_pairs(result):
+            for joint in getattr(placed, "joints", {}).values():
+                if joint.connected_to is not None:
+                    joint.connected_to = copies.get(
+                        id(joint.connected_to), joint.connected_to
+                    )
         return result
 
     def _copied_node(
@@ -1630,17 +1657,15 @@ class Shape(NodeMixin, Generic[TOPODS]):
         upgrader = ShapeUpgrade_UnifySameDomain(self.wrapped, True, True, True)
         upgrader.AllowInternalEdges(False)
         # upgrader.SetAngularTolerance(1e-5)
-        # OCP binds each OCCT failure straight to Exception, so
-        # Standard_ConstructionError is not a Standard_Failure and there is no
-        # base class to name here. Cleaning is best effort anyway: on failure
-        # the uncleaned shape is still usable.
+        # Cleaning is best effort: when the kernel fails, the uncleaned shape
+        # is still usable.
         try:
             upgrader.Build()
             record = self._history_here()
             self.wrapped = tcast(TOPODS, downcast(upgrader.Shape()))
             unified = ShapeHistory.from_unify(upgrader)
             self._made_by(unified if record is None else record.merge(unified))
-        except Exception:  # pylint: disable=broad-exception-caught
+        except Standard_Failure:
             warnings.warn(f"Unable to clean {self}", stacklevel=2)
         return self
 
@@ -1684,11 +1709,11 @@ class Shape(NodeMixin, Generic[TOPODS]):
             # Copy the attribute only if the target's attribute not set
             if attr == "joints":
                 if not getattr(target, attr):
-                    # the memo maps the joints' parent, self, to the target,
-                    # so the copy does not reach into self's geometry
-                    target.joints = copy.deepcopy(self.joints, {id(self): target})
-                for joint in target.joints.values():
-                    joint.parent = target
+                    # bound where they are in the world: target, a boolean result
+                    # or a rewrapped shape, may sit in a different frame
+                    target.joints = JointDict(target, copy.deepcopy(self.joints))
+                else:
+                    JointDict._adopt(target)
             elif not getattr(target, attr):
                 setattr(target, attr, getattr(self, attr))
 
@@ -2201,24 +2226,47 @@ class Shape(NodeMixin, Generic[TOPODS]):
         path: Wire | Edge,
         start: float = 0,
     ) -> ShapeList[Face]:
-        """Projected Faces following the given path on Shape
+        """Project a row of planar faces onto this shape along a path
 
-        Project by positioning each face of to the shape along the path and
-        projecting onto the surface.
+        The faces, drawn on ``Plane.XY``, are laid out along ``path``, a curve
+        on this shape, by their x positions: the leftmost point of the set
+        lands ``start`` of the way along the path and each face's centre as far
+        beyond that as it is to the right of the leftmost point. Each face is
+        stood above the surface at its own point, x along the path's tangent and
+        z along the surface normal there, and projected onto the shape along
+        that normal with :meth:`~topology.Face.project_to_shape`; the nearest
+        surface met is kept. A line of text follows the path this way.
 
-        Note that projection may result in distortion depending on
-        the shape at a position along the path.
+        A closed path is followed round: a face that would land past its end
+        lands that far on from its start, so a row of faces can begin anywhere
+        on the path.
 
-        .. image:: projectText.png
+        This is the tool for a target with several faces: a face that straddles
+        the boundary between two faces of the target, a glyph running round a
+        filleted corner, comes back as a Shell with a piece on each. For a
+        single surface :meth:`~topology.Face.wrap_faces` is the better choice:
+        it writes the faces into the surface's parameter space, which keeps
+        their lengths on a developable surface and handles seams, where a
+        projection foreshortens on a slope.
+
+        Where the path lies on the shape the surface normal is taken from the
+        shape's faces there. Where it does not, the normal is found by a ray
+        from the path toward the shape's centre, so the centre must then lie
+        behind the surface along the path.
+
+        Limits: a face placed at a sharp corner of the target projects poorly.
+
+        .. image:: /reference/assets/api/projectText.png
 
         Args:
-            faces (Union[list[Face], Compound]): faces to project
-            path: Path on the Shape to follow
-            start: Relative location on path to start the faces. Defaults to 0.
+            faces (Union[list[Face], Compound]): planar faces on ``Plane.XY``
+            path (Wire | Edge): a curve on this shape to lay the faces along
+            start (float, optional): how far along the path, from 0 to 1, the
+                leftmost point of the faces lands. Defaults to 0.
 
         Returns:
-            The projected faces
-
+            ShapeList[Face]: the faces on the surface, a Shell where a face
+            spans more than one face of the target
         """
         path_length = path.length
         # The derived classes of Shape implement center
@@ -2232,6 +2280,7 @@ class Shape(NodeMixin, Generic[TOPODS]):
             faces = faces.faces()
 
         first_face_min_x = faces[0].bounding_box().min.X
+        target_faces = self.faces()
 
         logger.debug("projecting %d face(s)", len(faces))
 
@@ -2243,14 +2292,39 @@ class Shape(NodeMixin, Generic[TOPODS]):
             relative_position_on_wire = (
                 start + (face_center_x - first_face_min_x) / path_length
             )
+            if path.is_closed:
+                # past the end of a closed path is on round from its start
+                relative_position_on_wire %= 1.0
             path_position = path.position_at(relative_position_on_wire)
             path_tangent = path.tangent_at(relative_position_on_wire)
-            projection_axis = Axis(path_position, shape_center - path_position)
-            surface_point, surface_normal = self.find_intersection_points(
-                projection_axis
-            )[0]
+            # Where the path lies on the shape the surface there says which
+            # way is out: the faces the point is on, two of them along an edge
+            # they share. Off the shape, a ray toward its centre finds the
+            # surface beneath the path
+            surface_point = path_position
+            surface_normal = sum(
+                (
+                    target_face.normal_at(path_position)
+                    for target_face in target_faces
+                    if target_face.distance_to(path_position) < TOLERANCE
+                ),
+                Vector(),
+            )
+            if surface_normal.length < TOLERANCE:
+                projection_axis = Axis(path_position, shape_center - path_position)
+                surface_point, surface_normal = self.find_intersection_points(
+                    projection_axis
+                )[0]
+            surface_normal = surface_normal.normalized()
+            # Stand the face clear of the surface before projecting it back. A
+            # face that touches the target leaves it to rounding whether the
+            # surface beneath it is in front of the face or behind, and so
+            # whether that surface or one further on is the first one met.
+            clearance = 0.5 * max(bbox.size.X, bbox.size.Y)
             surface_normal_plane = Plane(
-                origin=surface_point, x_dir=path_tangent, z_dir=surface_normal
+                origin=surface_point + surface_normal * clearance,
+                x_dir=path_tangent,
+                z_dir=surface_normal,
             )
             projection_face: Face = surface_normal_plane.from_local_coords(
                 face.moved(Location((-face_center_x, 0, 0)))
@@ -2453,16 +2527,20 @@ class Shape(NodeMixin, Generic[TOPODS]):
 
     @overload
     def split(
-        self, tool: TrimmingTool, keep: Literal[Keep.TOP, Keep.BOTTOM]
+        self, tool: Plane | Face | Shell, keep: Literal[Keep.TOP, Keep.BOTTOM]
     ) -> Self | list[Self]:
         """split and keep inside or outside"""
 
     @overload
-    def split(self, tool: TrimmingTool, keep: Literal[Keep.ALL]) -> list[Self]:
+    def split(
+        self,
+        tool: Plane | Face | Shell | Iterable[Plane | Face | Shell],
+        keep: Literal[Keep.ALL],
+    ) -> list[Self]:
         """split and return the unordered pieces"""
 
     @overload
-    def split(self, tool: TrimmingTool, keep: Literal[Keep.BOTH]) -> tuple[
+    def split(self, tool: Plane | Face | Shell, keep: Literal[Keep.BOTH]) -> tuple[
         Self | list[Self],
         Self | list[Self],
     ]:
@@ -2470,25 +2548,48 @@ class Shape(NodeMixin, Generic[TOPODS]):
 
     @overload
     def split(
-        self, tool: TrimmingTool, keep: Literal[Keep.INSIDE, Keep.OUTSIDE]
+        self, tool: Plane | Face | Shell, keep: Literal[Keep.INSIDE, Keep.OUTSIDE]
     ) -> NoReturn:
         """invalid split"""
 
     @overload
-    def split(self, tool: TrimmingTool) -> Self | list[Self]:
+    def split(
+        self,
+        tool: Iterable[Plane | Face | Shell],
+        keep: Literal[Keep.TOP, Keep.BOTTOM, Keep.BOTH, Keep.INSIDE, Keep.OUTSIDE],
+    ) -> NoReturn:
+        """several tools leave no side to keep"""
+
+    @overload
+    def split(self, tool: Plane | Face | Shell) -> Self | list[Self]:
         """split and keep inside (default)"""
 
-    def split(self, tool: TrimmingTool, keep: Keep = Keep.TOP):
+    def split(
+        self,
+        tool: Plane | Face | Shell | Iterable[Plane | Face | Shell],
+        keep: Keep = Keep.TOP,
+    ):
         """split
 
-        Split this shape by the provided plane or face.
+        Split this shape by the provided plane, face or shell, or by several of
+        them at once.
+
+        A single tool has two sides, so the pieces can be kept by side. Several
+        tools are all applied in one operation and each is intersected with the
+        others, so faces that cross one another seal a region between them even
+        though no one of them divides the shape on its own (sewing the same faces
+        into one shell does not do this, as a shell is never intersected with
+        itself). The pieces then have no top or bottom, so several tools require
+        ``keep=Keep.ALL``.
 
         Args:
-            tool (Plane | Face): surface to segment shape
+            tool (Plane | Face | Shell | Iterable of): surface(s) to segment shape
             keep (Keep, optional): which object(s) to save. Defaults to Keep.TOP.
 
-        Returns:
-            Shape: result of split
+        Raises:
+            ValueError: no tool, an empty tool, an invalid keep, or several tools
+                with a keep other than Keep.ALL
+
         Returns:
             Self | list[Self],
             tuple[Self | list[Self]]: The result of the split operation.
@@ -2499,8 +2600,12 @@ class Shape(NodeMixin, Generic[TOPODS]):
               the empty shape if no bottom is found.
             - **Keep.BOTH**: Returns a tuple `(inside, outside)` where each element is
               either a `Self` or `list[Self]`, or the empty shape if no corresponding part is found.
+            - **Keep.ALL**: Returns every piece as a `list[Self]`, in no particular order.
         """
-        if isinstance(tool, Shape) and tool.is_empty:
+        tools = [tool] if isinstance(tool, (Plane, Shape)) else list(tool)
+        if not tools:
+            raise ValueError("Can't split without a tool")
+        if any(isinstance(t, Shape) and t.is_empty for t in tools):
             raise ValueError("Can't split with an empty tool")
         if self.is_empty:  # nothing to split; nothing on either side
             nothing = self._zero_class()()
@@ -2510,18 +2615,38 @@ class Shape(NodeMixin, Generic[TOPODS]):
 
         if keep in [Keep.INSIDE, Keep.OUTSIDE]:
             raise ValueError(f"{keep} is invalid")
+        if len(tools) > 1 and keep != Keep.ALL:
+            raise ValueError(
+                "Several tools leave the pieces with no top or bottom; use keep=Keep.ALL"
+            )
 
-        shape_list = List_TopoDS_Shape()
+        shape_list = NCollection_List[TopoDS_Shape]()
         shape_list.Append(self.wrapped)
 
-        # Define the splitting tool
-        trim_tool = (
-            BRepBuilderAPI_MakeFace(tool.wrapped).Face()  # gp_Pln to Face
-            if isinstance(tool, Plane)
-            else tool.wrapped
-        )
-        tool_list = List_TopoDS_Shape()
-        tool_list.Append(trim_tool)
+        # Define the splitting tool(s). A lone plane becomes an unbounded face,
+        # but the kernel can't intersect two unbounded faces with each other, so
+        # with several tools each plane becomes a face that spans this shape.
+        def planar_face(plane: Plane) -> TopoDS_Face:
+            if len(tools) == 1:
+                return BRepBuilderAPI_MakeFace(plane.wrapped).Face()
+            bbox = self.bounding_box()
+            half_span = bbox.diagonal + 1.0
+            center = plane.to_local_coords(bbox.center())
+            return BRepBuilderAPI_MakeFace(
+                plane.wrapped,
+                center.X - half_span,
+                center.X + half_span,
+                center.Y - half_span,
+                center.Y + half_span,
+            ).Face()
+
+        tool = tools[0]
+        trim_tool = planar_face(tool) if isinstance(tool, Plane) else tool.wrapped
+        tool_list = NCollection_List[TopoDS_Shape]()
+        for a_tool in tools:
+            tool_list.Append(
+                planar_face(a_tool) if isinstance(a_tool, Plane) else a_tool.wrapped
+            )
 
         # Create the splitter algorithm
         splitter = BRepAlgoAPI_Splitter()
@@ -2532,6 +2657,9 @@ class Shape(NodeMixin, Generic[TOPODS]):
 
         # Perform the splitting operation
         splitter.Build()
+        history = ShapeHistory.from_boolean(
+            splitter, before=[self.wrapped], brought=list(tool_list)
+        )
 
         split_result = downcast(splitter.Shape())
         # Remove unnecessary TopoDS_Compound around single shape
@@ -2542,8 +2670,7 @@ class Shape(NodeMixin, Generic[TOPODS]):
         # can sort more efficiently then the generic algorithm below
         if keep == Keep.ALL:
             return ShapeList(
-                self.__class__.cast(part)
-                for part in get_top_level_topods_shapes(split_result)
+                self._pieces(get_top_level_topods_shapes(split_result), history)
             )
 
         if not isinstance(tool, Plane):
@@ -2574,22 +2701,19 @@ class Shape(NodeMixin, Generic[TOPODS]):
             # type: ignore
             tool_solid = half_space_maker.Solid()
 
-        tops: list[Shape] = []
-        bottoms: list[Shape] = []
+        tops: list[TopoDS_Shape] = []
+        bottoms: list[TopoDS_Shape] = []
         properties = GProp_GProps()
-        for part in get_top_level_topods_shapes(split_result):
-            sub_shape = self.__class__.cast(part)
+        for part in self._split_parts(split_result):
             if isinstance(tool, Plane):
                 # A piece lies wholly on one side of the plane and so does its
                 # centre of mass. The geometric centre need not: that of a curved
                 # face is the middle of its surface, whether trimmed away or not.
                 calc_function = Shape.shape_properties_LUT[shapetype(part)]
-                if calc_function is None:  # pragma: no cover
-                    piece_center = sub_shape.center()
-                else:
-                    piece_properties = GProp_GProps()
-                    calc_function(part, piece_properties)
-                    piece_center = Vector(piece_properties.CentreOfMass())
+                assert calc_function is not None  # a split never yields a vertex
+                piece_properties = GProp_GProps()
+                calc_function(part, piece_properties)
+                piece_center = Vector(piece_properties.CentreOfMass())
                 is_up = tool.to_local_coords(piece_center).Z >= 0
             else:
                 # Intersect self and the thickened tool
@@ -2600,14 +2724,10 @@ class Shape(NodeMixin, Generic[TOPODS]):
                 BRepGProp.LinearProperties_s(is_up_obj, properties)
                 # Mass represents the total length for linear properties
                 is_up = properties.Mass() >= TOLERANCE
-            (tops if is_up else bottoms).append(sub_shape)
+            (tops if is_up else bottoms).append(part)
 
-        # a side with nothing on it is the empty shape of self's class
-        nothing = self._zero_class()()
-        top = nothing if not tops else tops[0] if len(tops) == 1 else tops
-        bottom = (
-            nothing if not bottoms else bottoms[0] if len(bottoms) == 1 else bottoms
-        )
+        top = self._one_or_list(self._pieces(self._split_side(tops), history))
+        bottom = self._one_or_list(self._pieces(self._split_side(bottoms), history))
 
         if keep == Keep.BOTH:
             return (top, bottom)
@@ -2618,6 +2738,34 @@ class Shape(NodeMixin, Generic[TOPODS]):
         # Keep.ALL returned earlier and INSIDE/OUTSIDE were rejected above, so
         # this is unreachable until a Keep value is added
         raise ValueError(f"Unsupported Keep value {keep}")  # pragma: no cover
+
+    def _split_parts(self, split_result: TopoDS_Shape) -> list[TopoDS_Shape]:
+        """The pieces of a split to classify by side: the kernel's top-level
+        shapes. A shape whose halves the kernel leaves joined, a shell or a
+        wire, overrides this to classify its faces or edges instead."""
+        return get_top_level_topods_shapes(split_result)
+
+    def _split_side(self, parts: list[TopoDS_Shape]) -> list[TopoDS_Shape]:
+        """The pieces on one side of a split, reassembled where ``_split_parts``
+        took them apart; as they are by default."""
+        return parts
+
+    def _pieces(
+        self, parts: Iterable[TopoDS_Shape], history: ShapeHistory
+    ) -> list[Shape]:
+        """Kernel shapes an operation on this shape made, as shapes of this
+        class that carry its attributes and the operation's history"""
+        pieces = [self.__class__.cast(part)._made_by(history) for part in parts]
+        for piece in pieces:
+            self.copy_attributes_to(piece, ["wrapped", "_NodeMixin__children"])
+        return pieces
+
+    def _one_or_list(self, pieces: list[Shape]) -> Shape | list[Shape]:
+        """A result of pieces: the empty shape of this class for none, the one
+        piece, or a list of them"""
+        if not pieces:
+            return self._zero_class()()
+        return pieces[0] if len(pieces) == 1 else pieces
 
     def tessellate(
         self, tolerance: float, angular_tolerance: float = 0.1
@@ -2648,23 +2796,11 @@ class Shape(NodeMixin, Generic[TOPODS]):
                     poly.Node(i).Transformed(trsf) for i in range(1, poly.NbNodes() + 1)
                 )
             ]
-            # add triangles
-            triangles += [
-                (
-                    (
-                        t.Value(1) + offset - 1,
-                        t.Value(3) + offset - 1,
-                        t.Value(2) + offset - 1,
-                    )
-                    if reverse
-                    else (
-                        t.Value(1) + offset - 1,
-                        t.Value(2) + offset - 1,
-                        t.Value(3) + offset - 1,
-                    )
-                )
-                for t in poly.Triangles()
-            ]
+            # add triangles, wound the other way on a reversed face
+            corners = np.array(poly.InternalTriangles()) + (offset - 1)
+            if reverse:
+                corners = corners[:, [0, 2, 1]]
+            triangles.extend((a, b, c) for a, b, c in corners.tolist())
 
             offset += poly.NbNodes()
 
@@ -2752,34 +2888,29 @@ class Shape(NodeMixin, Generic[TOPODS]):
             )
             trans = np.array([tr.X(), tr.Y(), tr.Z()])
 
-            # Vertices — bulk extract via MapNodeArray + numpy transform
-            node_arr = poly.MapNodeArray()
-            coords = np.empty((nb_nodes, 3))
-            for i in range(1, nb_nodes + 1):
-                p = node_arr.Value(i)
-                coords[i - 1] = (p.X(), p.Y(), p.Z())
+            # Vertices — the node array as numpy + numpy transform
+            coords = np.array(poly.InternalNodes(), dtype=np.float64)
             transformed = coords @ rot.T + trans
             all_vertices.extend(Vector(row[0], row[1], row[2]) for row in transformed)
 
-            # Normals — bulk extract + numpy rotate (no translation)
+            # Normals — the normal array as numpy + numpy rotate (no translation).
+            # They are stored in single precision, so each is made unit length
+            # here, summing the squares in the order the kernel does.
             if not poly.HasNormals():
                 poly.ComputeNormals()
-            norm_coords = np.empty((nb_nodes, 3))
-            for i in range(1, nb_nodes + 1):
-                d = poly.Normal(i)
-                norm_coords[i - 1] = (d.X(), d.Y(), d.Z())
+            raw = np.array(poly.InternalNormals(), dtype=np.float64).reshape(-1, 3)
+            lengths = np.sqrt(
+                raw[:, 0] * raw[:, 0] + raw[:, 1] * raw[:, 1] + raw[:, 2] * raw[:, 2]
+            )
+            norm_coords = raw / lengths[:, None]
             rotated_normals = norm_coords @ rot.T * reverse_factor
             all_normals.extend(
                 Vector(row[0], row[1], row[2]) for row in rotated_normals
             )
 
-            # UV coordinates — bulk extract via MapUVNodeArray + numpy normalize
+            # UV coordinates — the UV node array as numpy + numpy normalize
             if poly.HasUVNodes():
-                uv_arr = poly.MapUVNodeArray()
-                uv_raw = np.empty((nb_nodes, 2))
-                for i in range(1, nb_nodes + 1):
-                    uv_pnt = uv_arr.Value(i)
-                    uv_raw[i - 1] = (uv_pnt.X(), uv_pnt.Y())
+                uv_raw = np.array(poly.InternalUVNodes(), dtype=np.float64)
 
                 uv_min = uv_raw.min(axis=0)
                 uv_max = uv_raw.max(axis=0)
@@ -2839,14 +2970,11 @@ class Shape(NodeMixin, Generic[TOPODS]):
                     }
                 )
 
-            # Triangles
-            for t in poly.Triangles():
-                n1, n2, n3 = t.Value(1), t.Value(2), t.Value(3)
-                if is_reversed:
-                    n1, n2 = n2, n1
-                all_triangles.append(
-                    (n1 + offset - 1, n2 + offset - 1, n3 + offset - 1)
-                )
+            # Triangles, wound the other way on a reversed face
+            corners = np.array(poly.InternalTriangles()) + (offset - 1)
+            if is_reversed:
+                corners = corners[:, [1, 0, 2]]
+            all_triangles.extend((a, b, c) for a, b, c in corners.tolist())
 
             offset += nb_nodes
 
@@ -3064,6 +3192,10 @@ class Shape(NodeMixin, Generic[TOPODS]):
             return builder.Shape()
 
         shape_copy = self._transformed(transform)
+        # The geometry moved under each node's unchanged frame; so must its joints
+        for _, placed in self._placed_pairs(shape_copy):
+            for joint in getattr(placed, "joints", {}).values():
+                joint._transform(transformation)
         if self._history is not None and not self.children:
             # the record follows the one transform of a shape without children;
             # an assembly's compound is rebuilt from its children instead
@@ -3100,23 +3232,25 @@ class Shape(NodeMixin, Generic[TOPODS]):
         """
         args = list(args)
         tools = list(tools)
-        # Find the highest order class from all the inputs Solid > Vertex
+        # Find the highest order class from all the inputs Solid > Vertex. What
+        # is cut away takes no part: a cut leaves a shape of the kind cut from
+        sources = [self] + args
+        if not isinstance(operation, BRepAlgoAPI_Cut):
+            sources += tools
         order_dict = {
-            type(s): type(s).order
-            for s in [self] + args + tools
-            if hasattr(type(s), "order")
+            type(s): type(s).order for s in sources if hasattr(type(s), "order")
         }
         highest_order = sorted(order_dict.items(), key=lambda item: item[1])[-1]
 
         # The base of the operation
         base = args[0] if isinstance(args, (list, tuple)) else args
 
-        arg = List_TopoDS_Shape()
+        arg = NCollection_List[TopoDS_Shape]()
         for obj in args:
             if not obj.is_empty:
                 arg.Append(obj._wrapped)
 
-        tool = List_TopoDS_Shape()
+        tool = NCollection_List[TopoDS_Shape]()
         for obj in tools:
             if not obj.is_empty:
                 tool.Append(obj._wrapped)
@@ -3170,12 +3304,12 @@ class Shape(NodeMixin, Generic[TOPODS]):
         if SkipClean.clean:
             upgrader = ShapeUpgrade_UnifySameDomain(topo_result, True, True, True)
             upgrader.AllowInternalEdges(False)
-            # see Shape.clean: OCP gives OCCT failures no common base class
+            # best effort, as in Shape.clean
             try:
                 upgrader.Build()
                 topo_result = downcast(upgrader.Shape())
                 history.merge(ShapeHistory.from_unify(upgrader))
-            except Exception:  # pylint: disable=broad-exception-caught
+            except Standard_Failure:
                 warnings.warn("Boolean operation unable to clean", stacklevel=2)
 
         # Remove unnecessary TopoDS_Compound around single shape
@@ -3242,7 +3376,6 @@ class Shape(NodeMixin, Generic[TOPODS]):
         - vertices that are subjects of V/E, V/F interferences
         - new edges that are subjects of F/F interferences
         - edges that are Common Blocks
-
 
         Args:
             other (Union[Vertex, Edge, Wire, Face]): shape to section with
@@ -3547,9 +3680,9 @@ def topo_distance_to(
 
     if peer_type == "Vertex":
         vertex_neighbors: dict[Shape, set[Shape]] = {peer: set() for peer in peers}
-        vertex_edge_map = (
-            IndexedDataMap_TopoDS_Shape_List_TopoDS_Shape_TopTools_ShapeMapHasher()
-        )
+        vertex_edge_map = NCollection_IndexedDataMap[
+            TopoDS_Shape, NCollection_List[TopoDS_Shape], TopTools_ShapeMapHasher
+        ]()
         TopExp.MapShapesAndAncestors_s(
             parent.wrapped,
             ta.TopAbs_VERTEX,
@@ -3557,15 +3690,13 @@ def topo_distance_to(
             vertex_edge_map,
         )
 
-        for index in range(vertex_edge_map.Extent()):
-            vertex_wrapped = TopoDS.Vertex(vertex_edge_map.FindKey(index + 1))
+        for vertex_key in vertex_edge_map:
+            vertex_wrapped = TopoDS.Vertex(vertex_key)
             vertex_peer = peer_lookup.get(shape_hasher(vertex_wrapped))
             if vertex_peer is None:
                 continue
 
-            for edge_wrapped in list_shapes(
-                vertex_edge_map.FindFromKey(vertex_wrapped)
-            ):
+            for edge_wrapped in list(vertex_edge_map.FindFromKey(vertex_wrapped)):
                 edge = TopoDS.Edge(edge_wrapped)
                 vertex0 = TopoDS_Vertex()
                 vertex1 = TopoDS_Vertex()
@@ -3576,9 +3707,9 @@ def topo_distance_to(
                     if neighbor is not None and neighbor != vertex_peer:
                         vertex_neighbors[vertex_peer].add(neighbor)
     else:
-        connector_peer_map = (
-            IndexedDataMap_TopoDS_Shape_List_TopoDS_Shape_TopTools_ShapeMapHasher()
-        )
+        connector_peer_map = NCollection_IndexedDataMap[
+            TopoDS_Shape, NCollection_List[TopoDS_Shape], TopTools_ShapeMapHasher
+        ]()
         TopExp.MapShapesAndAncestors_s(
             parent.wrapped,
             connector_enum_lut[peer_type],
@@ -3589,10 +3720,9 @@ def topo_distance_to(
         peer_connectors: dict[Shape, list[TopoDS_Shape]] = {peer: [] for peer in peers}
         connector_to_peers: dict[TopoDS_Shape, list[Shape]] = {}
 
-        for index in range(connector_peer_map.Extent()):
-            connector = connector_peer_map.FindKey(index + 1)
+        for connector in connector_peer_map:
             connected_peers = []
-            for peer_wrapped in list_shapes(connector_peer_map.FindFromKey(connector)):
+            for peer_wrapped in list(connector_peer_map.FindFromKey(connector)):
                 peer = peer_lookup.get(shape_hasher(peer_wrapped))
                 if peer is None:
                     continue
@@ -3640,6 +3770,41 @@ def topo_distance_to(
         return inf if peer is None else distances.get(peer, inf)
 
     return key_f
+
+
+# The class whose property stands in for a SortBy member when the list being
+# sorted is empty and so has no element to take the class from
+_SORT_BY_FALLBACK_CLASS = {
+    SortBy.LENGTH: "Edge",
+    SortBy.RADIUS: "Edge",
+    SortBy.AREA: "Face",
+    SortBy.VOLUME: "Solid",
+}
+
+
+def _warn_sort_by_deprecated(key: SortBy, shapes: list, method: str) -> None:
+    """Warn that a SortBy member is deprecated, naming the replacement for the
+    class of shape in ``shapes``: the property of the same name, or for DISTANCE
+    the method or key that measures from the origin. The warning is attributed
+    to the caller of the caller: the user's line, when called from ``_sort_by``
+    or ``_group_by``"""
+    if key is SortBy.DISTANCE:
+        exact = (
+            "or the key lambda s: s.center().length to keep the order by each "
+            "centre's distance from the origin"
+        )
+        if method == "sort_by":
+            advice = f"use sort_by_distance((0, 0, 0)) instead, {exact}"
+        else:
+            advice = f"use the key Vertex(0, 0, 0).distance_to instead, {exact}"
+    else:
+        cls = type(shapes[0]).__name__ if shapes else _SORT_BY_FALLBACK_CLASS[key]
+        advice = f"use {cls}.{key.name.lower()} instead"
+    warnings.warn(
+        f"SortBy.{key.name} is deprecated; {advice}.",
+        DeprecationWarning,
+        stacklevel=4,
+    )
 
 
 class ShapeList(list[T]):
@@ -3710,15 +3875,15 @@ class ShapeList(list[T]):
 
     def __gt__(self, sort_by: Axis | SortBy = Axis.Z) -> ShapeList[T]:  # type: ignore
         """Sort operator >"""
-        return self.sort_by(sort_by)
+        return self._sort_by(sort_by, reverse=False)
 
     def __lshift__(self, group_by: Axis | SortBy = Axis.Z) -> ShapeList[T]:
         """Group and select smallest group operator <<"""
-        return self.group_by(group_by)[0]
+        return self._group_by(group_by)[0]
 
     def __lt__(self, sort_by: Axis | SortBy = Axis.Z) -> ShapeList[T]:  # type: ignore
         """Reverse sort operator <"""
-        return self.sort_by(sort_by, reverse=True)
+        return self._sort_by(sort_by, reverse=True)
 
     # Normally implementing __eq__ is enough, but ShapeList subclasses list,
     # which already implements __ne__, so we need to override it, too
@@ -3734,7 +3899,7 @@ class ShapeList(list[T]):
 
     def __rshift__(self, group_by: Axis | SortBy = Axis.Z) -> ShapeList[T]:
         """Group and select largest group operator >>"""
-        return self.group_by(group_by)[-1]
+        return self._group_by(group_by)[-1]
 
     def __sub__(self, other: ShapeList) -> ShapeList[T]:
         """Differences between two ShapeLists operator -"""
@@ -3817,8 +3982,10 @@ class ShapeList(list[T]):
         """filter by
 
         Either:
-        - filter objects of type planar Face or linear Edge by their normal or tangent
-        (respectively) and sort the results by the given axis, or
+        - filter objects of type planar Face, Face with an axis of rotation (cylinder,
+        cone, sphere, torus or surface of revolution) or linear Edge by their normal,
+        axis of rotation or tangent (respectively) and sort the results by the given
+        axis, or
         - filter the objects by the provided type. Note that not all types apply to all
         objects.
 
@@ -3857,6 +4024,8 @@ class ShapeList(list[T]):
                         surface_normal.X(), surface_normal.Y(), surface_normal.Z()
                     ).normalized()
                     shape_axis = Axis(shape.center(), normalized_surface_normal)
+                elif getattr(shape, "axis_of_rotation", None) is not None:
+                    shape_axis = getattr(shape, "axis_of_rotation")
                 elif (
                     isinstance(shape.wrapped, TopoDS_Edge)
                     and shape.geom_type == GeomType.LINE
@@ -4069,6 +4238,7 @@ class ShapeList(list[T]):
         Args:
             group_by (Callable | Axis | Edge | Wire | SortBy | property, optional):
                 group and sort criteria, or the ``Convexity`` enum itself.
+                ``SortBy`` is deprecated; pass the property instead.
                 Defaults to Axis.Z.
             reverse (bool, optional): flip order of sort. Defaults to False.
             tol_digits (int, optional): Tolerance for building the group keys by
@@ -4077,6 +4247,16 @@ class ShapeList(list[T]):
         Returns:
             GroupBy[T, K]: sorted groups of ShapeLists
         """
+        return self._group_by(group_by, reverse, tol_digits)
+
+    def _group_by(
+        self,
+        group_by: Callable[[T], K] | Axis | Edge | Wire | SortBy | property = Axis.Z,
+        reverse: bool = False,
+        tol_digits: int = 6,
+    ) -> GroupBy[T, K]:
+        """group_by, called directly by the public method and the operators so
+        a deprecation warning raised here points at the user's line either way"""
 
         if isinstance(group_by, type):
             # the enum itself, checked first because a class is also callable
@@ -4110,6 +4290,7 @@ class ShapeList(list[T]):
                 return round(group_by.param_at_point(pnt1), tol_digits)
 
         elif isinstance(group_by, SortBy):
+            _warn_sort_by_deprecated(group_by, self, "group_by")
             if group_by == SortBy.LENGTH:
 
                 def key_f(obj):
@@ -4195,7 +4376,8 @@ class ShapeList(list[T]):
 
         Args:
             sort_by (Callable | Axis | Edge | Wire | SortBy | property, optional):
-                sort criteria. Defaults to Axis.Z.
+                sort criteria. ``SortBy`` is deprecated; pass the property
+                instead. Defaults to Axis.Z.
             reverse (bool, optional): flip order of sort. Defaults to False.
 
         Raises:
@@ -4206,6 +4388,15 @@ class ShapeList(list[T]):
         Returns:
             ShapeList: sorted list of objects
         """
+        return self._sort_by(sort_by, reverse)
+
+    def _sort_by(
+        self,
+        sort_by: Callable[[T], K] | Axis | Edge | Wire | SortBy | property,
+        reverse: bool,
+    ) -> ShapeList[T]:
+        """sort_by, called directly by the public method and the operators so
+        a deprecation warning raised here points at the user's line either way"""
 
         if callable(sort_by):
             # If a callable is provided, use it directly as the key
@@ -4244,6 +4435,7 @@ class ShapeList(list[T]):
             )
 
         elif isinstance(sort_by, SortBy):
+            _warn_sort_by_deprecated(sort_by, self, "sort_by")
             if sort_by == SortBy.LENGTH:
                 objects = sorted(
                     self,
@@ -4333,12 +4525,22 @@ class Joint(ABC):
 
     Abstract Base Joint class - used to join two components together
 
+    A joint made without a part is free: it has a location of its own and no
+    parent until it is bound to a part, by assigning it into the part's
+    ``joints`` under its label or by adding it to the part with ``+``. A free
+    joint can be placed with ``*`` like a shape: ``Pos(0, 0, 5) * joint`` is a
+    moved copy and ``GridLocations(...) * joint`` is one copy per location,
+    labelled ``label0``, ``label1``, ...
+
     Args:
-        parent (Union[Solid, Compound]): object that joint to bound to
+        label (str, optional): user assigned label. A free joint takes the key
+            it is assigned to. Defaults to None.
+        parent (BuildPart | BuildSheet | Solid | Compound, optional): object the joint is
+            bound to. Defaults to None, a free joint.
 
     Attributes:
         label (str): user assigned label
-        parent (Shape): object joint is bound to
+        parent (Shape | None): object joint is bound to, None for a free joint
         connected_to (Joint): joint that is connect to this joint
 
     """
@@ -4348,28 +4550,125 @@ class Joint(ABC):
 
     # ---- Constructor ----
 
-    def __init__(self, label: str, parent: BuildPart | Solid | Compound):
-        self.label = label
+    def __init__(
+        self,
+        label: str | None = None,
+        parent: BuildPart | BuildSheet | Solid | Compound | None = None,
+    ):
+        self.label = "" if label is None else label
         self.parent = parent
         self.connected_to: Joint | None = None
 
-    def _reparent(self, parent: Solid | Compound) -> None:
-        """Bind this joint to a new parent without changing its location."""
-        relative_to_new_parent = parent.location.inverse() * self.parent.location
+    def __deepcopy__(self, memo: dict[int, Any]) -> Self:
+        """Copy the joint's own state only. ``parent`` and ``connected_to`` refer
+        to shapes outside the joint and are carried by reference; whoever copies
+        a shape rebinds ``parent`` to the copy."""
+        cls = self.__class__
+        result = cls.__new__(cls)
+        memo[id(self)] = result
+        for key, value in self.__dict__.items():
+            if key in ("parent", "connected_to"):
+                setattr(result, key, value)
+            else:
+                setattr(result, key, copy.deepcopy(value, memo))
+        return result
+
+    @staticmethod
+    def _frame_of(owner: BuildPart | BuildSheet | Solid | Compound | None) -> Location:
+        """The frame a joint on ``owner`` is stored relative to: a shape's location,
+        or the identity for a builder, which constructs in its own frame and places
+        its joints with the part on exit, for a free joint, and for an empty shape,
+        which has no location of its own"""
+        if isinstance(owner, Shape) and not owner.is_empty:
+            return owner.location
+        return Location()
+
+    def _move(self, location: Location) -> None:
+        """Move the joint by ``location`` within its frame. Joints with a reference
+        direction or plane rotate it along with the axis."""
         if hasattr(self, "relative_location"):
-            self.relative_location = relative_to_new_parent * self.relative_location
+            self.relative_location = location * self.relative_location
         elif hasattr(self, "relative_axis"):
-            self.relative_axis = self.relative_axis.located(relative_to_new_parent)
+            self.relative_axis = self.relative_axis.located(location)
         else:  # pragma: no cover - all current concrete joints use one representation
             raise TypeError(f"Unsupported joint type {type(self).__name__}")
+
+    @staticmethod
+    def _rotated_direction(direction: Vector, location: Location) -> Vector:
+        """``direction`` turned by the rotation of ``location``"""
+        return (location * Location(direction)).position - location.position
+
+    def _reparent(
+        self, parent: BuildPart | BuildSheet | Solid | Compound | None
+    ) -> None:
+        """Bind this joint to a new parent, or free it with None, without changing
+        its location."""
+        self._move(Joint._frame_of(parent).inverse() * Joint._frame_of(self.parent))
         self.parent = parent
+
+    @staticmethod
+    def _transformed_location(location: Location, transformation: gp_Trsf) -> Location:
+        """``location`` under a kernel transformation. The origin is transformed as
+        a point and the X and Z directions as directions, with Y recomputed to keep
+        the frame right-handed, as ``Location.mirror`` does for a reflection."""
+        plane = Plane(location)
+        return Location(
+            Plane(
+                origin=Vector(plane.origin.to_pnt().Transformed(transformation)),
+                x_dir=Vector(plane.x_dir.to_dir().Transformed(transformation)),
+                z_dir=Vector(plane.z_dir.to_dir().Transformed(transformation)),
+            )
+        )
+
+    @staticmethod
+    def _transformed_direction(
+        direction: Vector, transformation: gp_Trsf, frame: Location
+    ) -> Vector:
+        """A direction given in ``frame`` under a kernel transformation applied in
+        world coordinates, returned in ``frame`` again"""
+        world = (frame * Location(direction)).position - frame.position
+        transformed = Vector(world.to_dir().Transformed(transformation))
+        inverse = frame.inverse()
+        return (inverse * Location(transformed)).position - inverse.position
+
+    def _transform(self, transformation: gp_Trsf) -> None:
+        """Apply the kernel transformation its part's geometry was given to the
+        joint, in world coordinates; the part's frame is unchanged by it"""
+        frame = Joint._frame_of(self.parent)
+        if hasattr(self, "relative_location"):
+            world = frame * self.relative_location
+            self.relative_location = frame.inverse() * Joint._transformed_location(
+                world, transformation
+            )
+        elif hasattr(self, "relative_axis"):
+            world_axis = self.relative_axis.located(frame)
+            self.relative_axis = Axis(
+                Vector(world_axis.position.to_pnt().Transformed(transformation)),
+                Vector(world_axis.direction.to_dir().Transformed(transformation)),
+            ).located(frame.inverse())
+        else:  # pragma: no cover - all current concrete joints use one representation
+            raise TypeError(f"Unsupported joint type {type(self).__name__}")
+
+    def _reference_size(self) -> float:
+        """A size to draw the symbol at: the diagonal of the parent's bounding box,
+        or of the part under construction for a builder, or a nominal 10 for a
+        free joint"""
+        shape = self.parent if isinstance(self.parent, Shape) else None
+        if shape is None:
+            shape = getattr(self.parent, "_obj", None)
+        if isinstance(shape, Shape) and not shape.is_empty:
+            return shape.bounding_box(optimal=False).diagonal
+        return 10.0
 
     # ---- Properties ----
 
     @property
-    @abstractmethod
     def location(self) -> Location:
         """Location of joint"""
+        frame = Joint._frame_of(self.parent)
+        if hasattr(self, "relative_location"):
+            return frame * self.relative_location
+        return frame * self.relative_axis.location
 
     @property
     @abstractmethod
@@ -4379,23 +4678,196 @@ class Joint(ABC):
     # ---- Instance Methods ----
 
     @abstractmethod
+    def attach(self, *args, **kwargs):
+        """All derived classes must provide an attach method"""
+
+    @deprecated("Joint.connect_to is deprecated; use attach instead.")
     def connect_to(self, *args, **kwargs):
-        """All derived classes must provide a connect_to method"""
+        """Attach another joint's part to this one
+
+        .. deprecated::
+            Use :meth:`attach`, which reads the way it behaves: this joint's
+            part stays where it is and the other joint's part is moved.
+        """
+        return self.attach(*args, **kwargs)
 
     @abstractmethod
     def relative_to(self, *args, **kwargs) -> Location:
         """Return relative location to another joint"""
 
-    def _connect_to(self, other: Joint, **kwargs):  # pragma: no cover
-        """Connect Joint self by repositioning other"""
+    def moved(self, loc: Location | Plane) -> Self:
+        """A copy of this free joint moved by ``loc``
+
+        Raises:
+            ValueError: the joint is bound to a part
+        """
+        if self.parent is not None:
+            raise ValueError(
+                f"Joint '{self.label}' is bound to a part and cannot be moved; "
+                "make a free joint at its location instead"
+            )
+        result = copy.deepcopy(self)
+        result._move(loc if isinstance(loc, Location) else Location(loc))
+        return result
+
+    @overload
+    def __rmul__(self, other: Location | Plane) -> Self: ...
+    @overload
+    def __rmul__(self, other: Iterable[Location | Plane]) -> list[Self]: ...
+    def __rmul__(self, other):
+        """Place a free joint with ``*``: a moved copy for a Location or Plane, or
+        one per item of an iterable of them, labelled label0, label1, ..."""
+        placed = apply_location_like(self, other)
+        if isinstance(placed, list) and len(placed) > 1 and self.label:
+            for index, joint in enumerate(placed):
+                joint.label = f"{self.label}{index}"
+        return placed
+
+    def _attach(self, other: Joint, **kwargs):  # pragma: no cover
+        """Attach other to this joint by repositioning other's part"""
 
         if not isinstance(other, Joint):
             raise TypeError(f"other must of type Joint not {type(other)}")
-        if self.parent.location is None:
-            raise ValueError("Parent location is not set")
+        if self.parent is None or other.parent is None:
+            raise ValueError(
+                "A free joint cannot be connected; bind it to a part first"
+            )
         relative_location = self.relative_to(other, **kwargs)
-        other.parent.locate(tcast(Location, self.parent.location * relative_location))
+        other.parent.locate(
+            tcast(Location, Joint._frame_of(self.parent) * relative_location)
+        )
         self.connected_to = other
+
+
+class JointDict(dict[str, Joint]):
+    """The joints bound to a part or builder, by label
+
+    Assigning a joint attaches it: the joint takes the key as its label and is
+    bound to the owner where it is, so ``part.joints["x"] = joint`` binds a free
+    joint to the part, or moves a joint across from another part, without
+    changing its location in the world. Deleting a joint frees it where it is,
+    as does assigning another joint under its label. ``update`` and ``|=`` take
+    a mapping of label to joint, or an iterable of joints each under its own
+    label, as ``locations * joint`` produces: ``part.joints |= locations * joint``.
+
+    Args:
+        owner (BuildPart | BuildSheet | Solid | Compound): the part or builder the joints are on
+        joints (Mapping[str, Joint] | Iterable[Joint], optional): joints to
+            attach. Defaults to None.
+    """
+
+    def __init__(
+        self,
+        owner: BuildPart | BuildSheet | Solid | Compound,
+        joints: Mapping[str, Joint] | Iterable[Joint] | None = None,
+    ):
+        super().__init__()
+        self.owner = owner
+        if joints:
+            self.update(joints)
+
+    @classmethod
+    def _adopt(cls, owner: Solid | Compound) -> None:
+        """Rebind the joints ``owner`` holds to it: a copy has taken the place of
+        their previous parent, so they are rebound without being moved"""
+        joints = owner.joints
+        if not isinstance(joints, JointDict):
+            joints = cls._restore(owner, joints)
+            setattr(owner, "joints", joints)
+        joints.owner = owner
+        for joint in joints.values():
+            joint.parent = owner
+
+    @staticmethod
+    def _restore(owner: Any, joints: Mapping[str, Joint]) -> JointDict:
+        """A JointDict holding ``joints`` as they are, without attaching them"""
+        result = JointDict(owner)
+        for label, joint in joints.items():
+            dict.__setitem__(result, label, joint)
+        return result
+
+    def __reduce__(self):
+        return (JointDict._restore, (self.owner, dict(self)))
+
+    def __deepcopy__(self, memo: dict[int, Any]) -> JointDict:
+        result = JointDict(self.owner)
+        memo[id(self)] = result
+        for label, joint in self.items():
+            dict.__setitem__(result, label, copy.deepcopy(joint, memo))
+        return result
+
+    def __setitem__(self, label: str, joint: Joint) -> None:
+        if not isinstance(joint, Joint):
+            raise TypeError(f"joints hold Joint objects, not {type(joint).__name__}")
+        joint.label = label
+        if joint.parent is not self.owner:
+            # a joint moving across from another part leaves that part's joints
+            previous = getattr(joint.parent, "joints", None)
+            if isinstance(previous, JointDict):
+                for old_label, old_joint in list(previous.items()):
+                    if old_joint is joint:
+                        dict.__delitem__(previous, old_label)
+            joint._reparent(self.owner)
+        displaced = dict.get(self, label)
+        if displaced is not None and displaced is not joint:
+            displaced._reparent(None)
+        super().__setitem__(label, joint)
+
+    def __delitem__(self, label: str) -> None:
+        joint = self[label]
+        super().__delitem__(label)
+        joint._reparent(None)
+
+    def __ior__(self, other):  # type: ignore[override, misc]
+        self.update(other)
+        return self
+
+    def update(self, other=(), /, **kwargs) -> None:  # type: ignore[override]
+        """Attach joints from a mapping of label to joint, an iterable of
+        (label, joint) pairs, or an iterable of labelled joints
+
+        Raises:
+            ValueError: a joint in an iterable has no label, or two share one
+        """
+        items = list(other.items()) if isinstance(other, Mapping) else list(other)
+        if items and all(isinstance(item, Joint) for item in items):
+            joints = [tcast(Joint, item) for item in items]
+            labels = [joint.label for joint in joints]
+            if not all(labels):
+                raise ValueError("A joint added to a part needs a label")
+            if len(set(labels)) != len(labels):
+                raise ValueError(f"Joint labels must be unique, got {labels}")
+            items = list(zip(labels, joints))
+        for label, joint in dict(items, **kwargs).items():
+            self[label] = joint
+
+    def setdefault(  # type: ignore[override]
+        self, label: str, default: Joint | None = None
+    ) -> Joint:
+        if label not in self:
+            if default is None:
+                raise TypeError("a Joint is required")
+            self[label] = default
+        return self[label]
+
+    def pop(self, label: str, *default: Joint) -> Joint:  # type: ignore[override]
+        if label in self:
+            joint = self[label]
+            del self[label]
+            return joint
+        if default:
+            return default[0]
+        raise KeyError(label)
+
+    def popitem(self) -> tuple[str, Joint]:
+        label, joint = super().popitem()
+        joint._reparent(None)
+        return label, joint
+
+    def clear(self) -> None:
+        for joint in self.values():
+            joint._reparent(None)
+        super().clear()
 
 
 class SkipClean:
@@ -4470,11 +4942,11 @@ def _topods_bool_op(
     """
     args = list(args)
     tools = list(tools)
-    arg = List_TopoDS_Shape()
+    arg = NCollection_List[TopoDS_Shape]()
     for obj in args:
         arg.Append(obj)
 
-    tool = List_TopoDS_Shape()
+    tool = NCollection_List[TopoDS_Shape]()
     for obj in tools:
         tool.Append(obj)
 

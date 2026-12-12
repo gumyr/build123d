@@ -59,15 +59,15 @@ from collections.abc import Iterable, Iterator, Sequence
 from itertools import combinations
 from os import PathLike, fspath
 from typing import ClassVar
-from typing_extensions import Self
+from typing_extensions import Self, deprecated
 
 from bd_materials import FinishedMaterial
 
-import OCP.TopAbs as ta
-from OCP.BRepAlgoAPI import BRepAlgoAPI_Fuse
-from OCP.Font import Font_SystemFont
-from OCP.gp import gp_Ax3
-from OCP.Graphic3d import (
+import nanocct.TopAbs as ta
+from nanocct.BRepAlgoAPI import BRepAlgoAPI_Fuse
+from nanocct.Font import Font_SystemFont
+from nanocct.gp import gp_Ax3
+from nanocct.Graphic3d import (
     Graphic3d_HTA_LEFT,
     Graphic3d_HTA_CENTER,
     Graphic3d_HTA_RIGHT,
@@ -76,16 +76,19 @@ from OCP.Graphic3d import (
     Graphic3d_VTA_TOP,
     Graphic3d_VTA_TOPFIRSTLINE,
 )
-from OCP.GProp import GProp_GProps
-from OCP.NCollection import NCollection_String
-from OCP.StdPrs import StdPrs_BRepTextBuilder as Font_BRepTextBuilder, StdPrs_BRepFont
-from OCP.TopAbs import TopAbs_ShapeEnum
-from OCP.TopoDS import (
-    TopoDS,
+from nanocct.GProp import GProp_GProps
+from nanocct.NCollection import NCollection_String
+from nanocct.StdPrs import (
+    StdPrs_BRepTextBuilder as Font_BRepTextBuilder,
+    StdPrs_BRepFont,
+)
+from nanocct.TopAbs import TopAbs_ShapeEnum
+from nanocct.TopoDS import (
     TopoDS_Builder,
     TopoDS_Compound,
     TopoDS_Iterator,
 )
+from nanocct import TopoDS
 from anytree import PreOrderIter
 from build123d.build_enums import Align, CenterOf, FontStyle, Select, TextAlign, Unit
 from build123d.geometry import (
@@ -100,12 +103,13 @@ from build123d.geometry import (
 )
 from build123d.text import FONT_ASPECT, FontManager
 
-from .one_d import Edge, Wire, Mixin1D
+from .one_d import Edge, Wire, Mixin1D, DrawingViewOutput
 from .history import ShapeHistory
 from .shape_core import (
     Shape,
     ShapeList,
     Joint,
+    JointDict,
     downcast,
     topods_dim,
     _make_topods_compound_from_shapes,
@@ -172,7 +176,7 @@ class Compound(Mixin3D[TopoDS_Compound]):
             parent=parent,
         )
         self.material = material
-        self.joints = {} if joints is None else joints
+        self.joints = JointDict(self, joints)
         self.children = [] if children is None else children
 
     # ---- Properties ----
@@ -495,12 +499,16 @@ class Compound(Mixin3D[TopoDS_Compound]):
 
     # ---- Instance Methods ----
 
-    def __add__(self, other: None | Shape | Iterable[Shape]) -> Compound | Wire:
+    def __add__(
+        self, other: None | Shape | Joint | Iterable[Shape | Joint]
+    ) -> Compound | Wire:
         """Combine other to self `+` operator
 
         Note that if all of the objects are connected Edges/Wires the result
-        will be a Wire, otherwise a Shape.
+        will be a Wire, otherwise a Shape. Joints among other are bound to
+        the result.
         """
+        joints, other = self._joint_operands(other)
         if self._dim == 1:
             curve = Curve() if self.is_empty else Curve(self.wrapped)
             sum1d = curve + other
@@ -509,12 +517,14 @@ class Compound(Mixin3D[TopoDS_Compound]):
             else:
                 result1d = sum1d
             self.copy_attributes_to(result1d, ["wrapped", "_NodeMixin__children"])
-            return result1d
+            if joints and not isinstance(result1d, Compound):
+                raise TypeError("Joints cannot be added to a Wire")
+            return result1d._with_joints(joints) if joints else result1d
 
         summands: ShapeList[Shape] = ShapeList(Shape._operands(other))
         # If there is nothing to add return the original object
         if not summands:
-            return self
+            return self._with_joints(joints) if joints else self
 
         brought = summands
         summands = ShapeList(
@@ -539,7 +549,7 @@ class Compound(Mixin3D[TopoDS_Compound]):
                 result = Shape.make_composite([result], self._dim)
 
         self.copy_attributes_to(result, ["wrapped", "_NodeMixin__children"])
-        return result
+        return result._with_joints(joints) if joints else result
 
     def __and__(self, other: Shape | Iterable[Shape]) -> Compound:
         """Intersect other to self `&` operator"""
@@ -637,15 +647,17 @@ class Compound(Mixin3D[TopoDS_Compound]):
         return shape_list[0]
 
     def compounds(self) -> ShapeList[Compound]:
-        """compounds - all the compounds in this Shape"""
+        """compounds - all the compounds in this Shape, however deeply nested,
+        each after the compounds it holds and this one last"""
         if self.is_empty:
             return ShapeList()
+        sub_compounds: list[Compound] = []
         if isinstance(self.wrapped, TopoDS_Compound):
             # pylint: disable=not-an-iterable
-            sub_compounds = [c for c in self if isinstance(c.wrapped, TopoDS_Compound)]
+            for member in self:
+                if isinstance(member.wrapped, TopoDS_Compound):
+                    sub_compounds.extend(member.compounds())
             sub_compounds.append(self)
-        else:
-            sub_compounds = []
         return ShapeList(sub_compounds)
 
     def do_children_intersect(
@@ -885,32 +897,56 @@ class Compound(Mixin3D[TopoDS_Compound]):
 
         return ShapeList(dict.fromkeys(results))
 
+    def drawing_view(
+        self,
+        viewpoint: VectorLike,
+        up: VectorLike = (0, 0, 1),
+        look_at: VectorLike | None = None,
+        focus: float | None = None,
+    ) -> DrawingViewOutput:
+        """drawing_view
+
+        The line drawing of this shape as seen from a viewpoint: its edges,
+        split into visible and hidden by hidden-line removal.
+
+        Each line of the drawing is returned once. Edges that lie on another
+        visible edge are dropped, as are hidden edges that lie under a visible
+        one, and the remaining edges that lie on the same curve and touch or
+        overlap, such as the two copies of the join between unfused parts or
+        the pieces of an edge split by hidden-line removal, are merged into
+        one. Visible and hidden edges are merged separately.
+
+        Edges that the kernel returns as splines but which are straight,
+        circular or elliptical come back as lines, circles and ellipses.
+
+        Args:
+            viewpoint (VectorLike): where the view is taken from
+            up (VectorLike, optional): direction of the view's y axis.
+                Defaults to (0, 0, 1).
+            look_at (VectorLike, optional): point the view is centred on.
+                Defaults to None (center of shape).
+            focus (float, optional): the focal length for a perspective view.
+                Defaults to None (orthographic view).
+
+        Returns:
+            DrawingViewOutput: visible and hidden edges
+        """
+        return Mixin1D.drawing_view(self, viewpoint, up, look_at, focus)
+
+    @deprecated("project_to_viewport is deprecated; use drawing_view instead.")
     def project_to_viewport(
         self,
         viewport_origin: VectorLike,
         viewport_up: VectorLike = (0, 0, 1),
         look_at: VectorLike | None = None,
         focus: float | None = None,
-    ) -> tuple[ShapeList[Edge], ShapeList[Edge]]:
+    ) -> DrawingViewOutput:
         """project_to_viewport
 
-        Project a shape onto a viewport returning visible and hidden Edges.
-
-        Args:
-            viewport_origin (VectorLike): location of viewport
-            viewport_up (VectorLike, optional): direction of the viewport y axis.
-                Defaults to (0, 0, 1).
-            look_at (VectorLike, optional): point to look at.
-                Defaults to None (center of shape).
-            focus (float, optional): the focal length for perspective projection
-                Defaults to None (orthographic projection)
-
-        Returns:
-            tuple[ShapeList[Edge],ShapeList[Edge]]: visible & hidden Edges
+        .. deprecated::
+            Use :meth:`drawing_view` instead.
         """
-        return Mixin1D.project_to_viewport(
-            self, viewport_origin, viewport_up, look_at, focus
-        )
+        return self.drawing_view(viewport_origin, viewport_up, look_at, focus)
 
     def unwrap(self, fully: bool = True) -> Self | Shape:
         """Strip unnecessary Compound wrappers
@@ -1036,8 +1072,16 @@ class Curve(Compound):
         return Wire(self.edges()).tangent_at(position)
 
     def __xor__(self, position: float) -> Location:
-        """Location on wire operator ^ - only works if continuous"""
+        """Location on wire caret operator ^ - only works if continuous"""
         return Wire(self.edges()).location_at(position)
+
+    def wire(self) -> Wire:
+        """Return the Wire created from the edges"""
+        wires = self.wires()
+        wire_count = len(wires)
+        if wire_count != 1:
+            raise ValueError(f"Expected exactly one wire, found {wire_count}")
+        return wires[0]
 
     def wires(self, select: Select = Select.ALL) -> ShapeList[Wire]:  # type: ignore
         """A list of wires created from the edges"""
@@ -1055,7 +1099,7 @@ class Sketch(Compound):
     def _dim(self) -> int:
         return 2
 
-    def __iadd__(self, other: None | Shape | Iterable[Shape]) -> Sketch:
+    def __iadd__(self, other: None | Shape | Joint | Iterable[Shape | Joint]) -> Sketch:
         return self + other
 
 
@@ -1070,7 +1114,7 @@ class Part(Compound):
     def _dim(self) -> int:
         return 3
 
-    def __iadd__(self, other: None | Shape | Iterable[Shape]) -> Part:
+    def __iadd__(self, other: None | Shape | Joint | Iterable[Shape | Joint]) -> Part:
         return self + other
 
 
@@ -1078,7 +1122,6 @@ Shape.register_composite_factory(None, Compound)
 Shape.register_composite_factory(1, Curve)
 Shape.register_composite_factory(2, Sketch)
 Shape.register_composite_factory(3, Part)
-
 
 Shape.register_shape_constructor(ta.TopAbs_COMPOUND, Compound)
 Shape.register_shape_constructor(ta.TopAbs_COMPSOLID, Compound)

@@ -54,29 +54,32 @@ license:
 
 from __future__ import annotations
 
+import copy
 import warnings
 from collections.abc import Iterable
 from math import radians, tan
-from typing import TYPE_CHECKING, ClassVar, cast
+from typing import TYPE_CHECKING, ClassVar, cast, overload
+
+from typing_extensions import Self, deprecated
 
 from bd_materials import FinishedMaterial
 
-import OCP.TopAbs as ta
-from OCP.BRep import BRep_Builder
-from OCP.BRepAlgoAPI import BRepAlgoAPI_Common, BRepAlgoAPI_Cut
-from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeSolid
-from OCP.BRepClass3d import BRepClass3d_SolidClassifier
-from OCP.BRepExtrema import BRepExtrema_DistShapeShape
-from OCP.BRepFeat import BRepFeat_MakeDPrism
-from OCP.BRepFilletAPI import BRepFilletAPI_MakeChamfer, BRepFilletAPI_MakeFillet
-from OCP.BRepGProp import BRepGProp_Face
-from OCP.BRepOffset import BRepOffset_MakeOffset, BRepOffset_Skin
-from OCP.BRepOffsetAPI import (
+import nanocct.TopAbs as ta
+from nanocct.BRep import BRep_Builder, BRep_Tool
+from nanocct.BRepAlgoAPI import BRepAlgoAPI_Common, BRepAlgoAPI_Cut
+from nanocct.BRepBuilderAPI import BRepBuilderAPI_MakeSolid
+from nanocct.BRepClass3d import BRepClass3d_SolidClassifier
+from nanocct.BRepExtrema import BRepExtrema_DistShapeShape
+from nanocct.BRepFeat import BRepFeat_MakeDPrism
+from nanocct.BRepFilletAPI import BRepFilletAPI_MakeChamfer, BRepFilletAPI_MakeFillet
+from nanocct.BRepGProp import BRepGProp_Face
+from nanocct.BRepOffset import BRepOffset_MakeOffset, BRepOffset_Skin
+from nanocct.BRepOffsetAPI import (
     BRepOffsetAPI_DraftAngle,
     BRepOffsetAPI_MakePipeShell,
     BRepOffsetAPI_MakeThickSolid,
 )
-from OCP.BRepPrimAPI import (
+from nanocct.BRepPrimAPI import (
     BRepPrimAPI_MakeBox,
     BRepPrimAPI_MakeCone,
     BRepPrimAPI_MakeCylinder,
@@ -86,16 +89,15 @@ from OCP.BRepPrimAPI import (
     BRepPrimAPI_MakeTorus,
     BRepPrimAPI_MakeWedge,
 )
-from OCP.ChFiDS import ChFiDS_ErrorStatus
-from OCP.GeomAbs import GeomAbs_Intersection, GeomAbs_JoinType
-from OCP.gp import gp_Ax2, gp_Pln, gp_Pnt, gp_Vec
-from OCP.GProp import GProp_GProps
-from OCP.ShapeFix import ShapeFix_Solid
-from OCP.Standard import Standard_Failure, Standard_TypeMismatch
-from OCP.StdFail import StdFail_NotDone
-from OCP.TopExp import TopExp, TopExp_Explorer
-from OCP.TopoDS import (
-    TopoDS,
+from nanocct.ChFiDS import ChFiDS_ErrorStatus
+from nanocct.GeomAbs import GeomAbs_Intersection, GeomAbs_JoinType
+from nanocct.gp import gp_Pln, gp_Pnt, gp_Vec
+from nanocct.GProp import GProp_GProps
+from nanocct.ShapeFix import ShapeFix_Solid
+from nanocct.Standard import Standard_Failure, Standard_TypeMismatch
+from nanocct.StdFail import StdFail_NotDone
+from nanocct.TopExp import TopExp, TopExp_Explorer
+from nanocct.TopoDS import (
     TopoDS_Compound,
     TopoDS_Edge,
     TopoDS_Face,
@@ -105,16 +107,19 @@ from OCP.TopoDS import (
     TopoDS_Solid,
     TopoDS_Wire,
 )
-from OCP.collections import (
-    IndexedDataMap_TopoDS_Shape_List_TopoDS_Shape_TopTools_ShapeMapHasher,
-    List_TopoDS_Shape,
+from nanocct import TopoDS
+from nanocct.NCollection import (
+    NCollection_IndexedDataMap,
+    NCollection_List,
 )
+from nanocct.TopTools import TopTools_ShapeMapHasher
 
 from build123d.build_enums import (
     CenterOf,
     GeomType,
     Keep,
     Kind,
+    SweepFrame,
     Transition,
     Until,
     Unit,
@@ -132,13 +137,14 @@ from build123d.geometry import (
     VectorLike,
 )
 
-from .one_d import Edge, Mixin1D, Wire
+from .one_d import Edge, Mixin1D, DrawingViewOutput, Wire
+from .silhouette import Viewer, front_facing, split_by_silhouette
 from .shape_core import (
     TOPODS,
     Joint,
+    JointDict,
     Shape,
     ShapeList,
-    _sew_topods_faces,
     downcast,
     get_top_level_topods_shapes,
     shapetype,
@@ -146,8 +152,14 @@ from .shape_core import (
     _make_topods_compound_from_shapes,
 )
 from .history import ShapeHistory
-from .kernel import list_shapes
-from .two_d import Face, Mixin2D, Shell, sort_wires_by_build_order
+from .two_d import (
+    Face,
+    Mixin2D,
+    Shell,
+    _frame_for_is_frenet,
+    _set_sweep_mode,
+    sort_wires_by_build_order,
+)
 from .utils import (
     _extrude_topods_shape,
     _make_loft,
@@ -161,6 +173,57 @@ if TYPE_CHECKING:  # pragma: no cover
 
 class Mixin3D(Shape[TOPODS]):
     """Additional methods to add to 3D Shape classes"""
+
+    joints: JointDict
+
+    # ---- Operators ----
+
+    # Only 3D shapes hold joints, so only their + accepts them. mypy refuses a
+    # wider operand type on an overloaded operator override, hence the ignore.
+    @overload  # type: ignore[override]
+    def __add__(self, other: None) -> Self: ...
+    @overload
+    def __add__(
+        self, other: Shape | Joint | Iterable[Shape | Joint]
+    ) -> Self | Compound: ...
+    def __add__(self, other):
+        """fuse shape to self operator +; joints among other are bound to the result"""
+        joints, shapes = Mixin3D._joint_operands(other)
+        result = super().__add__(shapes)
+        return result._with_joints(joints) if joints else result
+
+    @staticmethod
+    def _joint_operands(
+        other: None | Shape | Joint | Iterable[Shape | Joint],
+    ) -> tuple[list[Joint], None | Shape | list[Shape]]:
+        """Separate the joints from the shapes in a ``+`` operand"""
+        if isinstance(other, Joint):
+            return [other], None
+        if other is None or isinstance(other, Shape):
+            return [], other
+        items = list(other)
+        return (
+            [o for o in items if isinstance(o, Joint)],
+            [o for o in items if not isinstance(o, Joint)],
+        )
+
+    def _with_joints(self, joints: Iterable[Joint]) -> Self:
+        """A copy of self, sharing its geometry, with copies of ``joints`` bound to
+        it. A joint under a label self already has replaces that joint in the copy.
+
+        Raises:
+            ValueError: a joint has no label, or two of the joints share a label
+        """
+        joints = list(joints)
+        labels = [joint.label for joint in joints]
+        if len(set(labels)) != len(labels):
+            raise ValueError(f"Joint labels must be unique, got {labels}")
+        result = copy.copy(self)
+        for joint in joints:
+            if not joint.label:
+                raise ValueError("A joint added to a part needs a label")
+            result.joints[joint.label] = copy.deepcopy(joint)
+        return result
 
     find_intersection_points = Mixin2D.find_intersection_points
 
@@ -257,9 +320,9 @@ class Mixin3D(Shape[TOPODS]):
         native_edges = [e.wrapped for e in edge_list]
 
         # make a edge --> faces mapping
-        edge_face_map = (
-            IndexedDataMap_TopoDS_Shape_List_TopoDS_Shape_TopTools_ShapeMapHasher()
-        )
+        edge_face_map = NCollection_IndexedDataMap[
+            TopoDS_Shape, NCollection_List[TopoDS_Shape], TopTools_ShapeMapHasher
+        ]()
         TopExp.MapShapesAndAncestors_s(
             self.wrapped, ta.TopAbs_EDGE, ta.TopAbs_FACE, edge_face_map
         )
@@ -293,6 +356,7 @@ class Mixin3D(Shape[TOPODS]):
                 "Failed creating a chamfer, try a smaller length value(s)"
             ) from err
 
+        self.copy_attributes_to(new_shape, ["wrapped", "_NodeMixin__children"])
         return new_shape._made_by(
             ShapeHistory.from_algorithm(
                 chamfer_builder, [self.wrapped], new_shape.wrapped
@@ -351,7 +415,9 @@ class Mixin3D(Shape[TOPODS]):
 
             shape = feat.Shape()
 
-        return self.__class__(shape)
+        result = self.__class__(shape)
+        self.copy_attributes_to(result, ["wrapped", "_NodeMixin__children"])
+        return result
 
     def fillet(self, radius: float, edge_list: Iterable[Edge]) -> Solid | Part:
         """Fillet
@@ -379,11 +445,11 @@ class Mixin3D(Shape[TOPODS]):
             new_shape = self._make_3d_result(fillet_builder.Shape())
             if not new_shape.is_valid:
                 raise Standard_Failure
-        except (StdFail_NotDone, Standard_Failure) as err:
+        except Standard_Failure as err:
             details = ""
             try:
                 details = _fillet_failure_details(fillet_builder, native_edges)
-            except Exception:  # pylint: disable=broad-exception-caught
+            except Standard_Failure:
                 pass  # Diagnostics must not mask the original kernel failure.
             raise ValueError(
                 f"Failed creating a fillet with radius of {radius}{details}, try a"
@@ -391,6 +457,7 @@ class Mixin3D(Shape[TOPODS]):
                 f" radius"
             ) from err
 
+        self.copy_attributes_to(new_shape, ["wrapped", "_NodeMixin__children"])
         return new_shape._made_by(
             ShapeHistory.from_algorithm(
                 fillet_builder, [self.wrapped], new_shape.wrapped
@@ -432,7 +499,7 @@ class Mixin3D(Shape[TOPODS]):
             Kind.INTERSECTION: GeomAbs_JoinType.GeomAbs_Intersection,
         }
 
-        occ_faces_list = List_TopoDS_Shape()
+        occ_faces_list = NCollection_List[TopoDS_Shape]()
         for face in faces:
             occ_faces_list.Append(face.wrapped)
 
@@ -470,6 +537,7 @@ class Mixin3D(Shape[TOPODS]):
             # fix needed for the orientations
             return_value = self.__class__.cast(sol.Shape()).fix()
 
+        self.copy_attributes_to(return_value, ["wrapped", "_NodeMixin__children"])
         return return_value
 
     def _intersect(
@@ -587,7 +655,6 @@ class Mixin3D(Shape[TOPODS]):
               max_fillet_radius = my_shape.max_fillet(shape_edges)
               max_fillet_radius = my_shape.max_fillet(shape_edges, tolerance=0.5, max_iterations=8)
 
-
         Args:
             edge_list (Iterable[Edge]): a sequence of Edge objects, which must belong to this solid
             tolerance (float, optional): maximum error from actual value. Defaults to 0.1.
@@ -684,7 +751,7 @@ class Mixin3D(Shape[TOPODS]):
             Kind.TANGENT: GeomAbs_JoinType.GeomAbs_Tangent,
         }
 
-        occ_faces_list = List_TopoDS_Shape()
+        occ_faces_list = NCollection_List[TopoDS_Shape]()
         for face in openings:
             occ_faces_list.Append(face.wrapped)
 
@@ -722,34 +789,59 @@ class Mixin3D(Shape[TOPODS]):
         if offset_solid.volume < 0:
             offset_solid.wrapped.Reverse()
 
+        self.copy_attributes_to(offset_solid, ["wrapped", "_NodeMixin__children"])
         return offset_solid
 
+    def drawing_view(
+        self,
+        viewpoint: VectorLike,
+        up: VectorLike = (0, 0, 1),
+        look_at: VectorLike | None = None,
+        focus: float | None = None,
+    ) -> DrawingViewOutput:
+        """drawing_view
+
+        The line drawing of this shape as seen from a viewpoint: its edges,
+        split into visible and hidden by hidden-line removal.
+
+        Each line of the drawing is returned once. Edges that lie on another
+        visible edge are dropped, as are hidden edges that lie under a visible
+        one, and the remaining edges that lie on the same curve and touch or
+        overlap, such as the two copies of the join between unfused parts or
+        the pieces of an edge split by hidden-line removal, are merged into
+        one. Visible and hidden edges are merged separately.
+
+        Edges that the kernel returns as splines but which are straight,
+        circular or elliptical come back as lines, circles and ellipses.
+
+        Args:
+            viewpoint (VectorLike): where the view is taken from
+            up (VectorLike, optional): direction of the view's y axis.
+                Defaults to (0, 0, 1).
+            look_at (VectorLike, optional): point the view is centred on.
+                Defaults to None (center of shape).
+            focus (float, optional): the focal length for a perspective view.
+                Defaults to None (orthographic view).
+
+        Returns:
+            DrawingViewOutput: visible and hidden edges
+        """
+        return Mixin1D.drawing_view(self, viewpoint, up, look_at, focus)
+
+    @deprecated("project_to_viewport is deprecated; use drawing_view instead.")
     def project_to_viewport(
         self,
         viewport_origin: VectorLike,
         viewport_up: VectorLike = (0, 0, 1),
         look_at: VectorLike | None = None,
         focus: float | None = None,
-    ) -> tuple[ShapeList[Edge], ShapeList[Edge]]:
+    ) -> DrawingViewOutput:
         """project_to_viewport
 
-        Project a shape onto a viewport returning visible and hidden Edges.
-
-        Args:
-            viewport_origin (VectorLike): location of viewport
-            viewport_up (VectorLike, optional): direction of the viewport y axis.
-                Defaults to (0, 0, 1).
-            look_at (VectorLike, optional): point to look at.
-                Defaults to None (center of shape).
-            focus (float, optional): the focal length for perspective projection
-                Defaults to None (orthographic projection)
-
-        Returns:
-            tuple[ShapeList[Edge],ShapeList[Edge]]: visible & hidden Edges
+        .. deprecated::
+            Use :meth:`drawing_view` instead.
         """
-        return Mixin1D.project_to_viewport(
-            self, viewport_origin, viewport_up, look_at, focus
-        )
+        return self.drawing_view(viewport_origin, viewport_up, look_at, focus)
 
 
 def _fillet_failure_details(
@@ -794,6 +886,29 @@ def _fillet_failure_details(
         f" on {len(rejected_indices)} of {len(native_edges)} edges "
         f"({'; '.join(groups)})"
     )
+
+
+def _check_sweep_profile(profile: Wire) -> None:
+    """Refuse a sweep profile that has a degenerate edge
+
+    A degenerate edge is a side of a surface collapsed to a point, at the pole
+    of a sphere face or the apex of a cone face. The kernel's pipe builder
+    cannot sweep a wire that holds one: depending on the face and the kind of
+    sweep it raises an error that says nothing useful, never returns, or
+    crashes the interpreter.
+
+    Raises:
+        ValueError: profile has a degenerate edge
+    """
+    explorer = TopExp_Explorer(profile.wrapped, ta.TopAbs_EDGE)
+    while explorer.More():
+        if BRep_Tool.Degenerated_s(TopoDS.Edge(explorer.Current())):
+            raise ValueError(
+                "A sweep profile can't have a degenerate edge, as the boundary "
+                "of a sphere or cone face has at its pole or apex. Sweep a "
+                "planar profile."
+            )
+        explorer.Next()
 
 
 def _forward_solid(solid: TopoDS_Solid) -> TopoDS_Solid:
@@ -855,12 +970,16 @@ class Solid(Mixin3D[TopoDS_Solid]):
         """Build a solid from an OCCT TopoDS_Shape/TopoDS_Solid
 
         Args:
-            obj (TopoDS_Shape | Shell, optional): OCCT Solid or Shell.
+            obj (TopoDS_Shape | Shell, optional): OCCT Solid or Shell. A Shell
+                must be closed, as a solid is the region it encloses.
             label (str, optional): Defaults to ''.
             color (Color, optional): Defaults to None.
             material (str, optional): tag for external tools. Defaults to ''.
             joints (dict[str, Joint], optional): names joints. Defaults to None.
             parent (Compound, optional): assembly parent. Defaults to None.
+
+        Raises:
+            ValueError: the Shell is not closed
         """
 
         if isinstance(obj, Shell):
@@ -874,7 +993,7 @@ class Solid(Mixin3D[TopoDS_Solid]):
             parent=parent,
         )
         self.material = material
-        self.joints = {} if joints is None else joints
+        self.joints = JointDict(self, joints)
 
     # ---- Properties ----
 
@@ -1105,27 +1224,12 @@ class Solid(Mixin3D[TopoDS_Solid]):
     @classmethod
     def _make_solid(cls, shell: Shell) -> TopoDS_Solid:
         """Create a Solid object from the surface shell"""
+        if shell and not shell.is_manifold:
+            raise ValueError(
+                "the shell is not closed, so it does not enclose a solid: "
+                "check shell.is_manifold"
+            )
         return ShapeFix_Solid().SolidFromShell(shell.wrapped)
-
-    @classmethod
-    def _set_sweep_mode(
-        cls,
-        builder: BRepOffsetAPI_MakePipeShell,
-        path: Wire | Edge,
-        binormal: Vector | Wire | Edge,
-    ) -> bool:
-        rotate = False
-
-        if isinstance(binormal, Vector):
-            coordinate_system = gp_Ax2()
-            coordinate_system.SetLocation(path.start_point().to_pnt())
-            coordinate_system.SetDirection(binormal.to_dir())
-            builder.SetMode(coordinate_system)
-            rotate = True
-        elif isinstance(binormal, (Wire, Edge)):
-            builder.SetMode(Wire(binormal).wrapped, True)
-
-        return rotate
 
     @classmethod
     def extrude(cls, obj: Face, direction: VectorLike) -> Solid:
@@ -1153,6 +1257,7 @@ class Solid(Mixin3D[TopoDS_Solid]):
         normal: VectorLike,
         angle: float,
         inner_wires: list[Wire] | None = None,
+        tolerance: float = TOLERANCE,
     ) -> Solid:
         """Extrude with Rotation
 
@@ -1166,6 +1271,8 @@ class Solid(Mixin3D[TopoDS_Solid]):
             angle (float): the angle to rotate through while extruding
             inner_wires (list[Wire], optional): holes - only used if section is of type Wire.
                 Defaults to None.
+            tolerance (float, optional): how closely the twisted surface follows
+                the true twist. Defaults to TOLERANCE.
 
         Returns:
             Solid: extruded object
@@ -1190,6 +1297,7 @@ class Solid(Mixin3D[TopoDS_Solid]):
             """Helper function"""
             extrude_builder = BRepOffsetAPI_MakePipeShell(spine)
             extrude_builder.SetMode(aux_spine, False)  # auxiliary spine
+            extrude_builder.SetTolerance(tolerance, tolerance, 1e-2)
             extrude_builder.Add(wire)
             extrude_builder.Build()
             extrude_builder.MakeSolid()
@@ -1200,6 +1308,8 @@ class Solid(Mixin3D[TopoDS_Solid]):
             inner_wires = section.inner_wires()
         else:
             outer_wire = section
+        for wire in [outer_wire] + inner_wires:
+            _check_sweep_profile(wire)
 
         # make straight spine
         straight_spine_e = Edge.make_line(center, center.add(normal))
@@ -1339,7 +1449,7 @@ class Solid(Mixin3D[TopoDS_Solid]):
                     taper_wires.append(taper_wire)
 
                 solids = [
-                    Solid.make_loft([p, t]) for p, t in zip(profile_wires, taper_wires)
+                    Solid.loft([p, t]) for p, t in zip(profile_wires, taper_wires)
                 ]
             except (RuntimeError, Standard_Failure) as err:
                 raise RuntimeError(
@@ -1363,7 +1473,8 @@ class Solid(Mixin3D[TopoDS_Solid]):
         target: Compound | Solid,
         direction: VectorLike,
         until: Until = Until.NEXT,
-    ) -> Solid:
+        taper: float = 0.0,
+    ) -> Solid | Compound:
         """extrude_until
 
         Extrude `profile` in the provided `direction` until it encounters a
@@ -1381,6 +1492,21 @@ class Solid(Mixin3D[TopoDS_Solid]):
         When ``Until.PREVIOUS`` or ``Until.FIRST`` are used, the extrusion
         direction is automatically inverted before execution.
 
+        The surface reached is the nearest surface of the target along the
+        direction from every point of the profile: the faces of the target,
+        with the steps between the ones that look back at the profile closed
+        by walls swept along the direction from their silhouette. So a profile
+        that spans several heights of the target, the silhouette of a sphere
+        with a box beside it for instance, stops at the nearest surface
+        everywhere, and a profile inside the material stops where the
+        extrusion leaves it. A sketch drawn on a face of the target extrudes
+        into the material to the next surface within.
+
+        With a ``taper`` the sides of the extrusion lean as they do for
+        :meth:`Solid.extrude_taper`, and it is the tapered extrusion that is
+        stopped by the target: one that widens stops at what its wider sides
+        run into.
+
         Note:
             The bounding surface on the target must be large enough to
             completely cover the extruded profile at the contact region.
@@ -1392,81 +1518,199 @@ class Solid(Mixin3D[TopoDS_Solid]):
             direction (VectorLike): Extrusion direction.
             until (Until, optional): Surface selection mode controlling which
                 intersection to stop at. Defaults to ``Until.NEXT``.
+            taper (float, optional): taper angle in degrees. A positive angle
+                narrows the extrusion as it moves away from the profile.
+                Defaults to 0.0.
 
         Raises:
             ValueError: If the provided profile does not intersect the target,
-                or the surface reached does not cut the extrusion - the
-                profile lies in it, as a sketch drawn on a face of the target
-                does with ``Until.NEXT``.
+                or the target only touches the extrusion and no surface of it
+                cuts the extrusion.
+            RuntimeError: The tapered extrusion could not be built, as when the
+                taper collapses the profile before it reaches the target.
 
         Returns:
-            Solid: The extruded and limited solid.
+            Solid | Compound: The extruded and limited solid. A profile that
+            straddles a step in the target, part on a face and part inside the
+            material, stops each part at its own surface, and the parts come
+            back as a Compound when they do not join.
         """
         direction = Vector(direction)
         if until in [Until.PREVIOUS, Until.FIRST]:
             direction *= -1
             until = Until.NEXT if until == Until.PREVIOUS else Until.LAST
 
-        # 1: Create extrusion of length the maximum distance between profile and target
-        max_dimension = find_max_dimension([profile, target])
-        extrusion = Solid.extrude(profile, direction * max_dimension)
+        # Extrude the profile far enough to pass right through the target
+        reach = find_max_dimension([profile, target])
+        if taper == 0:
+            extrusion = Solid.extrude(profile, direction * reach)
+        else:
+            try:
+                extrusion = Solid.extrude_taper(profile, direction * reach, taper)
+            except RuntimeError:
+                # The taper closes the profile before it is through the target.
+                # A narrowing extrusion stays inside the straight one, so it
+                # need go no deeper than the straight one does
+                straight = cls.extrude_until(profile, target, direction, until)
+                ahead = Plane(profile.center(), z_dir=direction)
+                depth = 1.05 * ahead.to_local_coords(straight.bounding_box()).max.Z
+                extrusion = Solid.extrude_taper(
+                    profile, direction.normalized() * depth, taper
+                )
+            # The tapered extrusion's own base face is the one followed
+            profile = extrusion.faces().sort_by(Axis(profile.center(), direction))[0]
 
-        # 2: Intersect the extrusion with the target to find the target's modified faces
-        intersect_op = BRepAlgoAPI_Common(target.wrapped, extrusion.wrapped)
-        intersect_op.Build()
-        intersection = intersect_op.Shape()
-        face_exp = TopExp_Explorer(intersection, ta.TopAbs_FACE)
-        if not face_exp.More():
-            raise ValueError("No intersection: extrusion does not contact target")
+        if until == Until.NEXT:
+            return cls._extrusion_until_next(
+                extrusion, profile, target, direction, reach
+            )
 
-        # Find the faces from the intersection that originated on the target
-        history = intersect_op.History()
-        modified_target_faces = []
-        face_explorer = TopExp_Explorer(target.wrapped, ta.TopAbs_FACE)
-        while face_explorer.More():
-            target_face = TopoDS.Face(face_explorer.Current())
-            for modified in list_shapes(history.Modified(target_face)):
-                modified_target_faces.append(TopoDS.Face(modified))
-            face_explorer.Next()
-
-        # 3: Sew the resulting faces into shells - one for each surface the extrusion
-        #    passes through and sort by distance from the profile
-        sewed_shape = _sew_topods_faces(modified_target_faces)
-
-        # From the sewed shape extract the shells and single faces
-        top_level_shapes = get_top_level_topods_shapes(sewed_shape)
-        modified_target_surfaces: ShapeList[Face | Shell] = ShapeList()
-
-        # For each of the top level Shells and Faces
-        for top_level_shape in top_level_shapes:
-            if isinstance(top_level_shape, TopoDS_Face):
-                modified_target_surfaces.append(Face(top_level_shape))
-            elif isinstance(top_level_shape, TopoDS_Shell):
-                modified_target_surfaces.append(Shell(top_level_shape))
-            else:
-                raise RuntimeError(f"Invalid sewn shape {type(top_level_shape)}")
-
-        modified_target_surfaces = modified_target_surfaces.sort_by(
-            lambda s: s.distance_to(profile)
+        # LAST: seen from the far end of the extrusion, looking back toward the
+        # profile, the last surface is the first one reached; what lies beyond
+        # it is cut away
+        far_face = extrusion.faces().sort_by(Axis(profile.center(), direction))[-1]
+        beyond = cls._extrusion_until_next(
+            extrusion, far_face, target, -direction, reach
         )
-        limit = modified_target_surfaces[
-            0 if until in [Until.NEXT, Until.PREVIOUS] else -1
-        ]
+        solids = extrusion.cut(beyond).solids()
+        if len(solids) != 1:  # pragma: no cover
+            raise RuntimeError("Extrusion is not a single solid")
+        return solids[0]
 
-        # 4: Split the extrusion by that surface
-        pieces = extrusion.split(limit, keep=Keep.ALL)
-        if len(pieces) < 2:
+    @classmethod
+    def _extrusion_until_next(
+        cls,
+        extrusion: Solid,
+        profile: Face,
+        target: Compound | Solid,
+        direction: Vector,
+        reach: float,
+    ) -> Solid | Compound:
+        """The part of ``extrusion``, from its ``profile`` face along
+        ``direction``, that lies before the first surface of ``target``"""
+        # 1: The faces of the target, split where they turn away from the
+        #    profile. Every one is a surface the extrusion may stop at: the
+        #    ones looking back at the profile when it starts outside the
+        #    target, the ones looking away when it starts inside the material.
+        #    A face beyond the first surface only cuts what is discarded anyway
+        viewer = Viewer.along(direction)
+        split, _ = split_by_silhouette(target, viewer)
+        # Only what lies ahead of the profile can stop the extrusion; a face
+        # wholly behind it belongs to geometry the extrusion never meets, and
+        # a wall swept from one of its edges would run through the profile
+        ahead = Plane(profile.center(), z_dir=direction)
+        faces = ShapeList(
+            face
+            for face in split.faces()
+            if ahead.to_local_coords(face.bounding_box()).max.Z > -TOLERANCE
+        )
+        facing = front_facing(faces, viewer)
+
+        # 2: Where a face looking back at the profile ends and the surface
+        #    steps to another depth, a wall swept along the direction from the
+        #    edge closes the step. Every edge owned by one such face is such an
+        #    edge, a seam excepted
+        edge_face_map = NCollection_IndexedDataMap[
+            TopoDS_Shape, NCollection_List[TopoDS_Shape], TopTools_ShapeMapHasher
+        ]()
+        TopExp.MapShapesAndAncestors_s(
+            _make_topods_compound_from_shapes([f.wrapped for f in facing]),
+            ta.TopAbs_EDGE,
+            ta.TopAbs_FACE,
+            edge_face_map,
+        )
+        seams = [seam for face in facing for seam in face.seams]
+        walls: list[Face] = []
+        for i in range(1, edge_face_map.Extent() + 1):
+            topods_edge = TopoDS.Edge(edge_face_map.FindKey(i))
+            if edge_face_map.FindFromIndex(i).Size() != 1 or BRep_Tool.Degenerated_s(
+                topods_edge
+            ):
+                continue
+            edge = Edge(topods_edge)
+            if any(edge.is_same(seam) for seam in seams):
+                continue
+            wall = Face.extrude(edge, direction * reach)
+            if wall.area < TOLERANCE:  # an edge along the direction sweeps nothing
+                continue
+            clipped = wall.split(ahead, keep=Keep.TOP)  # the part ahead of the profile
+            walls.extend(
+                piece
+                for piece in (clipped if isinstance(clipped, list) else [clipped])
+                if piece
+            )
+
+        # 3: Split the extrusion by the faces, then the pieces by the walls.
+        #    The walls run the whole way, so beyond the surface they cut the
+        #    remainder into pieces, which doesn't matter: only the pieces
+        #    holding the profile are wanted. Two passes, since a wall swept
+        #    from an edge often lies in the plane of another target face, and
+        #    the splitter fails when one pass is given coincident tools.
+        #    The profile is the extrusion's own base face. A target edge lying
+        #    in the profile's plane cuts it into sub-faces, so the profile is
+        #    followed through the splits' records to know what it became.
+        #    A piece without the profile is discarded whatever the walls would
+        #    make of it, so it is left whole: the kernel can hand back the
+        #    remainder beyond a free-form surface as a solid it then fails to
+        #    split
+        def holding(candidates: Iterable[Shape]) -> list[Shape]:
+            """The candidates with a face the profile is, or became"""
+            return [
+                piece
+                for piece in candidates
+                if any(
+                    face.wrapped.IsSame(base)
+                    for face in piece.faces()
+                    for base in base_faces
+                )
+            ]
+
+        pieces = extrusion.split(list(faces), keep=Keep.ALL)
+        base_faces = cls._became(pieces, [profile.wrapped])
+        if walls:
+            with_profile = holding(pieces)
+            kept = {id(piece) for piece in with_profile}
+            without = [piece for piece in pieces if id(piece) not in kept]
+            cut = ShapeList(
+                piece
+                for whole in with_profile
+                for piece in whole.split(walls, keep=Keep.ALL)
+            )
+            base_faces = cls._became(cut, base_faces)
+            pieces = cut + ShapeList(without)
+
+        # 4: The pieces to return are those holding the profile, or what it
+        #    became. A target the extrusion never reaches leaves it in one
+        #    piece; so does one that only touches it
+        holders = holding(pieces)
+        if len(pieces) == 1 and extrusion.distance(target) > TOLERANCE:
+            raise ValueError("No intersection: extrusion does not contact target")
+        if len(pieces) == 1 or not holders:
             raise ValueError(
                 "the surface reached does not cut the extrusion - the profile "
                 "lies in it, or only touches it"
             )
+        if len(holders) == 1:
+            return holders[0]
+        # The profile straddles a step in the target, part on a face and part
+        # inside the material beyond the face's end: each part stopped at its
+        # own surface
+        return holders[0].fuse(*holders[1:])
 
-        # 5: The profile is the extrusion's own base face and survives the
-        #    split, so the piece to return is the one that holds it
-        for piece in pieces:
-            if any(face.wrapped.IsSame(profile.wrapped) for face in piece.faces()):
-                return piece
-        raise RuntimeError("Extrusion is None")  # None isn't an option here
+    @staticmethod
+    def _became(
+        pieces: Iterable[Shape], faces: list[TopoDS_Shape]
+    ) -> list[TopoDS_Shape]:
+        """What ``faces`` became in the split(s) that made ``pieces``: the
+        sub-faces a split cut a face into, or the face itself when left whole"""
+        records = {id(p._history): p._history for p in pieces if p._history is not None}
+        became: list[TopoDS_Shape] = []
+        for face in faces:
+            modified = [
+                sub for record in records.values() for sub in record.modified(face)
+            ]
+            became.extend(modified if modified else [face])
+        return became
 
     @classmethod
     def from_bounding_box(cls, bbox: BoundBox | OrientedBoundBox) -> Solid:
@@ -1572,8 +1816,8 @@ class Solid(Mixin3D[TopoDS_Solid]):
         )
 
     @classmethod
-    def make_loft(cls, objs: Iterable[Vertex | Wire], ruled: bool = False) -> Solid:
-        """make loft
+    def loft(cls, objs: Iterable[Vertex | Wire], ruled: bool = False) -> Solid:
+        """loft
 
         Makes a loft from a list of wires and vertices. Vertices can appear only at the
         beginning or end of the list, but cannot appear consecutively within the list
@@ -1590,6 +1834,16 @@ class Solid(Mixin3D[TopoDS_Solid]):
             Solid: Lofted object
         """
         return cls(TopoDS.Solid(_make_loft(objs, True, ruled)))
+
+    @classmethod
+    @deprecated("Solid.make_loft is deprecated; use Solid.loft instead.")
+    def make_loft(cls, objs: Iterable[Vertex | Wire], ruled: bool = False) -> Solid:
+        """make loft
+
+        .. deprecated::
+            Use :meth:`loft` instead.
+        """
+        return cls.loft(objs, ruled)
 
     @classmethod
     def make_sphere(
@@ -1747,45 +2001,106 @@ class Solid(Mixin3D[TopoDS_Solid]):
         cls,
         section: Face | Wire,
         path: Wire | Edge,
+        *,
         inner_wires: list[Wire] | None = None,
         make_solid: bool = True,
-        is_frenet: bool = False,
-        mode: Vector | Wire | Edge | None = None,
         transition: Transition = Transition.TRANSFORMED,
+        frame: SweepFrame = SweepFrame.CORRECTED,
+        normal: VectorLike | None = None,
+        binormal: VectorLike | None = None,
+        support: Face | Shell | None = None,
+        guide: Edge | Wire | None = None,
+        tolerance: float = TOLERANCE,
+        is_frenet: bool | None = None,
+        mode: Vector | Wire | Edge | None = None,
     ) -> Solid:
         """Sweep
 
         Sweep the given cross section into a prismatic solid along the provided path
 
-        The is_frenet parameter controls how the profile orientation changes as it
-        follows along the sweep path. If is_frenet is False, the orientation of the
-        profile is kept consistent from point to point. The resulting shape has the
-        minimum possible twisting. Unintuitively, when a profile is swept along a
-        helix, this results in the orientation of the profile slowly creeping
-        (rotating) as it follows the helix. Setting is_frenet to True prevents this.
+        How the section is carried along the path is chosen by ``frame`` or by
+        one of ``normal``, ``binormal``, ``support`` and ``guide``; only one
+        of the four may be given.
 
-        If is_frenet is True the orientation of the profile is based on the local
-        curvature and tangency vectors of the path. This keeps the orientation of the
-        profile consistent when sweeping along a helix (because the curvature vector of
-        a straight helix always points to its axis). However, when path is not a helix,
-        the resulting shape can have strange looking twists sometimes. For more
-        information, see Frenet Serret formulas
+        With SweepFrame.CORRECTED, the default, the orientation of the
+        section is kept consistent from point to point, which gives the least
+        twist. Unintuitively, when a section is swept along a helix this lets
+        its orientation creep slowly as it follows the helix.
+
+        With SweepFrame.FRENET the orientation of the section is taken from
+        the local curvature and tangent of the path. This holds the section
+        steady along a helix, as the curvature vector of a helix always points
+        at its axis, but along other paths it can twist the shape strangely.
+        See the Frenet Serret formulas
         http://en.wikipedia.org/wiki/Frenet%E2%80%93Serret_formulas.
+
+        With SweepFrame.FIXED the section is carried without turning, so every
+        section is parallel to the first. ``normal`` does the same after
+        turning the section to face the given direction.
+
+        ``binormal`` is a direction the section stays upright against while
+        it turns to follow the path, as a rail does round a bend on level
+        ground. ``support`` holds the section at a constant angle to a surface
+        the path lies on, and ``guide`` turns the section towards a second
+        curve.
 
         Args:
             section (Union[Face, Wire]): cross section to sweep
             path (Union[Wire, Edge]): sweep path
             inner_wires (list[Wire]): holes - only used if section is a wire
             make_solid (bool, optional): return Solid or Shell. Defaults to True.
-            is_frenet (bool, optional): Frenet mode. Defaults to False.
-            mode (Union[Vector, Wire, Edge, None], optional): additional sweep
-                mode parameters. Defaults to None.
             transition (Transition, optional): handling of profile orientation at C1 path
                 discontinuities. Defaults to Transition.TRANSFORMED.
+            frame (SweepFrame, optional): how the section is carried along the
+                path when none of ``normal``, ``binormal``, ``support`` and
+                ``guide`` is given. Defaults to SweepFrame.CORRECTED.
+            normal (VectorLike, optional): the direction every section faces;
+                the section is turned to face it and then carried without
+                turning. Defaults to None.
+            binormal (VectorLike, optional): a direction the section stays
+                upright against while it turns to follow the path.
+                Defaults to None.
+            support (Face | Shell, optional): a surface the path lies on, to
+                whose normal the section keeps its angle. The path must be
+                made of Edges of the support. Defaults to None.
+            guide (Edge | Wire, optional): a second curve the section turns
+                towards along the path. Defaults to None.
+            tolerance (float, optional): how closely the swept surface follows
+                the true sweep. Defaults to TOLERANCE.
+            is_frenet (bool, optional): deprecated, to be removed in v1.0.0:
+                use ``frame=SweepFrame.FRENET`` instead. Defaults to None.
+            mode (Vector | Wire | Edge, optional): deprecated, to be removed
+                in v1.0.0: give a direction as ``normal`` and a curve as
+                ``guide`` instead. Defaults to None.
+
+        Raises:
+            ValueError: the section has a degenerate edge, as the boundary of a
+                sphere or cone face has
+            ValueError: more than one of normal, binormal, support and guide
+                is given, or one is given with a frame it can't be combined with
+            ValueError: the path doesn't lie on support
+            TypeError: binormal is an Edge or Wire, which guide now takes
 
         Returns:
             Solid: the swept cross section
         """
+        # pylint: disable=too-many-arguments
+        if mode is not None:
+            warnings.warn(
+                "mode is deprecated and will be removed in v1.0.0; "
+                "give a direction as normal and a curve as guide instead",
+                DeprecationWarning,
+                stacklevel=2,
+            )
+            if isinstance(mode, (Edge, Wire)):
+                guide = mode
+            else:
+                normal = mode
+        if is_frenet is not None:
+            frame = _frame_for_is_frenet(
+                is_frenet, frame, normal, binormal, support, guide
+            )
+
         if isinstance(section, Face):
             outer_wire = section.outer_wire()
             inner_wires = section.inner_wires()
@@ -1795,17 +2110,15 @@ class Solid(Mixin3D[TopoDS_Solid]):
 
         shapes: list[Mixin3D[TopoDS_Shape]] = []
         for wire in [outer_wire] + inner_wires:
+            _check_sweep_profile(wire)
             builder = BRepOffsetAPI_MakePipeShell(Wire(path).wrapped)
 
-            rotate = False
-
-            # handle sweep mode
-            if mode:
-                rotate = Solid._set_sweep_mode(builder, path, mode)
-            else:
-                builder.SetMode(is_frenet)
+            rotate = _set_sweep_mode(
+                builder, path, frame, normal, binormal, support, guide
+            )
 
             builder.SetTransitionMode(Shape._transModeDict[transition])
+            builder.SetTolerance(tolerance, tolerance, 1e-2)
 
             builder.Add(wire.wrapped, False, rotate)
 
@@ -1837,59 +2150,91 @@ class Solid(Mixin3D[TopoDS_Solid]):
         cls,
         profiles: Iterable[Wire | Face],
         path: Wire | Edge,
+        *,
         make_solid: bool = True,
-        is_frenet: bool = False,
-        binormal: Vector | Wire | Edge | None = None,
+        frame: SweepFrame = SweepFrame.CORRECTED,
+        normal: VectorLike | None = None,
+        binormal: VectorLike | None = None,
+        support: Face | Shell | None = None,
+        guide: Edge | Wire | None = None,
+        tolerance: float = TOLERANCE,
+        is_frenet: bool | None = None,
     ) -> Solid:
         """Multi section sweep
 
         Sweep through a sequence of profiles following a path.
 
-        The is_frenet parameter controls how the profile orientation changes as it
-        follows along the sweep path. If is_frenet is False, the orientation of the
-        profile is kept consistent from point to point. The resulting shape has the
-        minimum possible twisting. Unintuitively, when a profile is swept along a
-        helix, this results in the orientation of the profile slowly creeping
-        (rotating) as it follows the helix. Setting is_frenet to True prevents this.
+        How the section is carried along the path is chosen by ``frame`` or by
+        one of ``normal``, ``binormal``, ``support`` and ``guide``; only one
+        of the four may be given.
 
-        If is_frenet is True the orientation of the profile is based on the local
-        curvature and tangency vectors of the path. This keeps the orientation of the
-        profile consistent when sweeping along a helix (because the curvature vector of
-        a straight helix always points to its axis). However, when path is not a helix,
-        the resulting shape can have strange looking twists sometimes. For more
-        information, see Frenet Serret formulas
+        With SweepFrame.CORRECTED, the default, the orientation of the
+        section is kept consistent from point to point, which gives the least
+        twist. Unintuitively, when a section is swept along a helix this lets
+        its orientation creep slowly as it follows the helix.
+
+        With SweepFrame.FRENET the orientation of the section is taken from
+        the local curvature and tangent of the path. This holds the section
+        steady along a helix, as the curvature vector of a helix always points
+        at its axis, but along other paths it can twist the shape strangely.
+        See the Frenet Serret formulas
         http://en.wikipedia.org/wiki/Frenet%E2%80%93Serret_formulas.
+
+        With SweepFrame.FIXED the section is carried without turning, so every
+        section is parallel to the first. ``normal`` does the same after
+        turning the section to face the given direction.
+
+        ``binormal`` is a direction the section stays upright against while
+        it turns to follow the path, as a rail does round a bend on level
+        ground. ``support`` holds the section at a constant angle to a surface
+        the path lies on, and ``guide`` turns the section towards a second
+        curve.
 
         Args:
             profiles (Iterable[Union[Wire, Face]]): list of profiles
             path (Union[Wire, Edge]): The wire to sweep the face resulting from the wires over
             make_solid (bool, optional): Solid or Shell. Defaults to True.
-            is_frenet (bool, optional): Select frenet mode. Defaults to False.
-            binormal (Union[Vector, Wire, Edge, None], optional): additional sweep mode parameters.
+            frame (SweepFrame, optional): how the section is carried along the
+                path when none of ``normal``, ``binormal``, ``support`` and
+                ``guide`` is given. Defaults to SweepFrame.CORRECTED.
+            normal (VectorLike, optional): the direction every section faces;
+                the section is turned to face it and then carried without
+                turning. Defaults to None.
+            binormal (VectorLike, optional): a direction the section stays
+                upright against while it turns to follow the path.
                 Defaults to None.
+            support (Face | Shell, optional): a surface the path lies on, to
+                whose normal the section keeps its angle. The path must be
+                made of Edges of the support. Defaults to None.
+            guide (Edge | Wire, optional): a second curve the section turns
+                towards along the path. Defaults to None.
+            tolerance (float, optional): how closely the swept surface follows
+                the true sweep. Defaults to TOLERANCE.
+            is_frenet (bool, optional): deprecated, to be removed in v1.0.0:
+                use ``frame=SweepFrame.FRENET`` instead. Defaults to None.
 
         Returns:
             Solid: swept object
         """
+        if is_frenet is not None:
+            frame = _frame_for_is_frenet(
+                is_frenet, frame, normal, binormal, support, guide
+            )
+
         path_as_wire = Wire(path).wrapped
 
         builder = BRepOffsetAPI_MakePipeShell(path_as_wire)
+        builder.SetTolerance(tolerance, tolerance, 1e-2)
 
         translate = False
-        rotate = False
-
-        if binormal:
-            rotate = cls._set_sweep_mode(builder, path, binormal)
-        else:
-            builder.SetMode(is_frenet)
+        rotate = _set_sweep_mode(builder, path, frame, normal, binormal, support, guide)
 
         for profile in profiles:
-            path_as_wire = (
-                profile.wrapped
-                if isinstance(profile, Wire)
-                else profile.outer_wire().wrapped
+            profile_wire = (
+                profile if isinstance(profile, Wire) else profile.outer_wire()
             )
-            builder.Add(path_as_wire, translate, rotate)
+            _check_sweep_profile(profile_wire)
+            builder.Add(profile_wire.wrapped, translate, rotate)
 
         builder.Build()
 
@@ -1918,7 +2263,7 @@ class Solid(Mixin3D[TopoDS_Solid]):
         Create a solid from a potentially non planar face or shell by thickening along
         the normals.
 
-        .. image:: thickenFace.png
+        .. image:: /reference/assets/api/thickenFace.png
 
         Non-planar faces are thickened both towards and away from the center of the sphere.
 
@@ -2019,6 +2364,7 @@ class Solid(Mixin3D[TopoDS_Solid]):
                 face=None,
                 problematic_shape=draft_angle_builder.ProblematicShape(),
             ) from err
+        self.copy_attributes_to(result, ["wrapped", "_NodeMixin__children"])
         return result._made_by(
             ShapeHistory.from_algorithm(
                 draft_angle_builder, [self.wrapped], result.wrapped

@@ -79,8 +79,6 @@ license:
     limitations under the License.
 """
 
-# pylint has trouble with the OCP imports
-# pylint: disable=no-name-in-module, import-error
 import ctypes
 import math
 import os
@@ -92,24 +90,29 @@ from os import PathLike, fsdecode
 from typing import Literal
 from uuid import UUID
 
-import OCP.TopAbs as ta
+import nanocct.TopAbs as ta
+import numpy as np
 from lib3mf import Lib3MF
-from OCP.BRep import BRep_Tool
-from OCP.BRepBuilderAPI import (
+from nanocct.BRepBuilderAPI import (
     BRepBuilderAPI_Copy,
     BRepBuilderAPI_MakeFace,
     BRepBuilderAPI_MakePolygon,
     BRepBuilderAPI_MakeSolid,
     BRepBuilderAPI_Sewing,
 )
-from OCP.BRepGProp import BRepGProp
-from OCP.BRepMesh import BRepMesh_IncrementalMesh
-from OCP.gp import gp_Pnt
-from OCP.GProp import GProp_GProps
-from OCP.TopAbs import TopAbs_ShapeEnum
-from OCP.TopExp import TopExp_Explorer
-from OCP.TopLoc import TopLoc_Location
-from OCP.TopoDS import TopoDS, TopoDS_Compound, TopoDS_Shell
+from nanocct.BRepGProp import BRepGProp
+from nanocct.BRepMesh import BRepMesh_IncrementalMesh
+from nanocct.gp import gp_Pnt
+from nanocct.GProp import GProp_GProps
+from nanocct.TopAbs import TopAbs_ShapeEnum
+from nanocct.TopExp import TopExp_Explorer
+from nanocct.TopLoc import TopLoc_Location
+from nanocct.TopoDS import (
+    TopoDS_Compound,
+    TopoDS_Shell,
+)
+from nanocct import TopoDS
+from nanocct.BRep import BRep_Tool
 
 from build123d.build_enums import MeshType, Unit
 from build123d.geometry import TOLERANCE, Color, Location
@@ -305,9 +308,10 @@ class Mesher:
             if not facet:
                 continue
             facet_reversed = facet.wrapped.Orientation() == ta.TopAbs_REVERSED
-            order = [1, 3, 2] if facet_reversed else [1, 2, 3]
-            for tri in poly_triangulation.Triangles():
-                triangles.append([tri.Value(i) + offset - 1 for i in order])
+            corners = np.array(poly_triangulation.InternalTriangles()) + (offset - 1)
+            if facet_reversed:
+                corners = corners[:, [0, 2, 1]]
+            triangles.extend(corners.tolist())
             offset += node_count
         return ocp_mesh_vertices, triangles, skipped
 
@@ -558,7 +562,7 @@ class Mesher:
         reader.ReadFromFile(file_name)
         self.unit = Mesher._map_3mf_to_b3d_unit[self.model.GetUnit()]
 
-        # Extract 3MF meshes and translate to OCP meshes
+        # Extract 3MF meshes and translate to OCCT meshes
         mesh_iterator: Lib3MF.MeshObjectIterator = self.model.GetMeshObjects()
         for _i in range(mesh_iterator.Count()):
             mesh_iterator.MoveNext()

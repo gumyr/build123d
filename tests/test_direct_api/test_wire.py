@@ -46,13 +46,13 @@ from build123d.operations_generic import fillet
 from build123d.exporters3d import export_step
 from build123d.importers import import_step
 from build123d.topology import Edge, Face, Solid, Vertex, Wire
-from OCP.BRepAdaptor import BRepAdaptor_CompCurve
-from OCP.BRepBuilderAPI import (
+from nanocct.BRepAdaptor import BRepAdaptor_CompCurve
+from nanocct.BRepBuilderAPI import (
     BRepBuilderAPI_EmptyWire,
     BRepBuilderAPI_NonManifoldWire,
 )
-from OCP.gp import gp_Pnt
-from OCP.TopoDS import TopoDS
+from nanocct.gp import gp_Pnt
+import nanocct.TopoDS as TopoDS
 
 
 class TestWire(unittest.TestCase):
@@ -162,6 +162,30 @@ class TestWire(unittest.TestCase):
         ]
         hull_wire = Wire.make_convex_hull(adjoining_edges)
         self.assertAlmostEqual(Face(hull_wire).area, 319.9612, 4)
+
+        # A vertex on the hull is a sharp corner
+        teardrop = Wire.make_convex_hull([Vertex(0, 3), Edge.make_circle(1)])
+        self.assertAlmostEqual(
+            Face(teardrop).area, math.sqrt(8) + math.pi - math.acos(1 / 3), 4
+        )
+        self.assertAlmostEqual(
+            Vector(teardrop.vertices().sort_by(Axis.Y)[-1]), (0, 3, 0), 5
+        )
+
+        square = Wire.make_convex_hull(
+            [Vertex(0, 0), Vertex(1, 0), Vertex(1, 1), Vertex(0, 1), Vertex(0.5, 0.5)]
+        )
+        self.assertEqual(len(square.edges()), 4)
+        self.assertAlmostEqual(Face(square).area, 1, 5)
+
+        # points given as coordinates
+        diamond = Wire.make_convex_hull(
+            [(0, 3), Vector(0, -3), Vertex(2, 0), Edge.make_circle(1)]
+        )
+        # a triangle to the right of the Y axis, half of a two-pointed teardrop to the left
+        self.assertAlmostEqual(
+            Face(diamond).area, 6 + math.sqrt(8) + math.pi / 2 - math.acos(1 / 3), 4
+        )
 
     def test_fix_degenerate_edges(self):
         e0 = Edge.make_line((0, 0), (1, 0))
@@ -313,6 +337,48 @@ class TestWire(unittest.TestCase):
                     ValueError, "Can't find point on empty wire"
                 ):
                     wire.param_at_point((0, 0, 0), normalize=normalize)
+
+    def test_location_at_continuous(self):
+        """The CONTINUOUS frame doesn't roll from one edge of a wire to the next"""
+        line = Edge.make_line((0, 0, 0), (10, 0, 0))
+        arc = Edge.make_tangent_arc((10, 0, 0), (1, 0, 0), (20, 10, 0))
+        wire = Wire([line, arc])
+        join = line.length / wire.length
+
+        def x_dirs(method):
+            return [
+                Plane(wire.location_at(join + step, frame_method=method)).x_dir
+                for step in (-1e-6, 1e-6)
+            ]
+
+        before, after = x_dirs(FrameMethod.CONTINUOUS)
+        self.assertLess((after - before).length, 1e-4)
+        # the frames of the two edges, taken separately, are rolled apart
+        before, after = x_dirs(FrameMethod.CORRECTED)
+        self.assertGreater((after - before).length, 1)
+
+        # the frame stays on the wire and along its tangent
+        for u in (0, 0.2, join, 0.8, 1):
+            frame = Plane(wire.location_at(u, frame_method=FrameMethod.CONTINUOUS))
+            self.assertAlmostEqual(frame.origin, wire @ u, 6)
+            self.assertAlmostEqual(frame.z_dir, wire % u, 6)
+        self.assertAlmostEqual(
+            wire.location_at(
+                12.5, PositionMode.LENGTH, FrameMethod.CONTINUOUS
+            ).position,
+            wire.position_at(12.5, PositionMode.LENGTH),
+            6,
+        )
+
+        # on an edge, or with an x_dir fixing the roll, it is the CORRECTED frame
+        self.assertEqual(
+            arc.location_at(0.5, frame_method=FrameMethod.CONTINUOUS),
+            arc.location_at(0.5, frame_method=FrameMethod.CORRECTED),
+        )
+        self.assertEqual(
+            wire.location_at(0.2, frame_method=FrameMethod.CONTINUOUS, x_dir=(0, 0, 1)),
+            wire.location_at(0.2, frame_method=FrameMethod.CORRECTED, x_dir=(0, 0, 1)),
+        )
 
     def test_location_at_reversed_wire(self):
         """location_at agrees with position_at on a reversed wire"""
@@ -547,6 +613,43 @@ class TestWire(unittest.TestCase):
         self.assertTrue(w9.is_valid)
         with self.assertRaises(ValueError):
             Wire(bob="fred")
+
+    def test_constructor_keeps_first_of_near_coincident_vertices(self):
+        # Issue #1492: a join whose end vertices differ by less than their
+        # tolerance keeps the vertex of the edge listed first, in either order
+        line = Edge.make_line((0, 0, 0), (1e-12, 0, 10))
+        arc = Edge.make_three_point_arc((0, 0, 10), (-3, 0, 13), (0, 0, 16))
+        for edges, x_value in (([line, arc], 1e-12), ([arc, line], 0.0)):
+            with self.subTest(first=edges[0].geom_type):
+                joint = min(Wire(edges).vertices(), key=lambda v: abs(v.Z - 10))
+                self.assertEqual(joint.X, x_value)
+
+    def test_constructor_near_coincident_vertices_stay_valid(self):
+        # Vertex tolerance is 1e-7. A join within it keeps the first vertex; a
+        # wider one, which the kernel closes with a vertex of larger tolerance,
+        # and an edge shorter than the tolerance are left to the kernel
+        arc = Edge.make_three_point_arc((0, 0, 10), (-3, 0, 13), (0, 0, 16))
+        for gap in (5e-8, 1.5e-7):
+            line = Edge.make_line((0, 0, 0), (gap, 0, 10))
+            for edges in ([line, arc], [arc, line]):
+                with self.subTest(gap=gap, first=edges[0].geom_type):
+                    wire = Wire(edges)
+                    self.assertTrue(wire.is_valid)
+                    self.assertEqual(len(wire.edges()), 2)
+        joint = min(Wire([line, arc]).vertices(), key=lambda v: abs(v.Z - 10))
+        self.assertAlmostEqual(joint.X, 7.5e-8, 12)  # the kernel's, in between
+
+        for short in (5e-8, 1.5e-7):
+            with self.subTest(short=short):
+                wire = Wire(
+                    [
+                        Edge.make_line((0, 0), (1, 0)),
+                        Edge.make_line((1, 0), (1 + short, 0)),
+                        Edge.make_line((1 + short, 0), (2, 0)),
+                    ]
+                )
+                self.assertTrue(wire.is_valid)
+                self.assertEqual(len(wire.edges()), 3)
 
 
 class TestWireFilletHelpers(unittest.TestCase):
@@ -840,6 +943,24 @@ class TestWireValidation(unittest.TestCase):
     def test_fillet_2d_vertex_not_on_wire(self):
         with self.assertRaisesRegex(ValueError, "Could not find fillet vertex"):
             self.wire.fillet_2d(1, [Vertex(100, 100, 0)])
+
+    def test_fillet_2d_errors_name_the_original_vertex(self):
+        """A wire off Plane.XY is relocated to be filleted - failures name the
+        vertex that was passed in, not where the relocation put it"""
+        points = [(0, 0, 1), (2, 0, 1), (2, 0, 3), (0, 0, 3)]
+        closed = Wire.make_polygon(points, close=True)
+        corner = closed.vertices().sort_by_distance((2, 0, 1))[0]
+        with self.assertRaisesRegex(
+            ValueError, r"Fillet algorithm failed for Vertex\(2\.0, 0\.0, 1\.0\)"
+        ):
+            closed.fillet_2d(2.5, [corner])
+
+        opened = Wire.make_polygon(points, close=False)
+        end = opened.vertices().sort_by_distance((0, 0, 3))[0]
+        with self.assertRaisesRegex(
+            ValueError, r"exactly two edges: Vertex\(0\.0, 0\.0, 3\.0\)"
+        ):
+            opened.fillet_2d(0.2, [end])
 
     def test_param_at_point_no_extrema(self):
         extrema = MagicMock()
