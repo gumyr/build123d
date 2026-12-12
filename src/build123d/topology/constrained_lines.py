@@ -228,8 +228,11 @@ def _two_arc_edges_from_params(
     u1n = _norm_on_period(u1, 0.0, period)
     u2n = _norm_on_period(u2, 0.0, period)
 
-    # Guard degeneracy
-    if d <= TOLERANCE or abs(period - d) <= TOLERANCE:
+    # Guard degeneracy: d is a parameter (radians) while TOLERANCE is a length,
+    # so compare arc lengths.  When the tangency points coincide the pair
+    # collapses into a zero-length arc and the full circumference; neither is
+    # usable, and rejecting the whole pair keeps the check scale invariant.
+    if min(d, period - d) * circ.Radius() <= TOLERANCE:
         return ShapeList()
 
     minor = _edge_from_circle(h2d_circle, u1n, u1n + d)
