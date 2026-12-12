@@ -1565,7 +1565,7 @@ class Color:
                         name = name.strip()
                         if "#" in name:
                             # extract alpha from hex string
-                            hex_a = format(int(alpha * 255), "x")
+                            hex_a = ""
                             if len(name) == 5:
                                 hex_a = name[4] * 2
                                 name = name[:4]

@@ -44,6 +44,11 @@ from build123d.geometry import Color
         pytest.param(Color("blue"), (0, 0, 1, 1), id="name"),
         pytest.param(Color("blue", alpha=0.5), (0, 0, 1, 0.5), id="name + kw alpha"),
         pytest.param(Color("blue", 0.5), (0, 0, 1, 0.5), id="name + alpha"),
+        pytest.param(Color("#0000ff", 0.5), (0, 0, 1, 0.5), id="hex str + alpha"),
+        pytest.param(Color("#00f", 0.7), (0, 0, 1, 0.7), id="hex str 12bit + alpha"),
+        pytest.param(
+            Color(("#0000ff", 0.3)), (0, 0, 1, 0.3), id="tuple hex str + alpha"
+        ),
     ],
 )
 def test_overload_name(color, expected):
