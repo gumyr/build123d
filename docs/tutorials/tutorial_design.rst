@@ -153,7 +153,10 @@ An extrusion does not have to be given a length. With ``until=Until.NEXT``
 or ``until=Until.LAST`` it carries on until it meets another shape - the
 rest of the part, or a ``target`` you name - and ends on that shape's
 surface, whatever its form. Use this where a feature has to reach
-something, so that it still reaches it when the dimensions change.
+something, so that it still reaches it when the dimensions change. A cut
+that has to go all the way through uses ``until=Until.THROUGH_ALL`` rather
+than a large ``amount``: it ends where the part ends, however thick it
+becomes.
 :ref:`tutorial_key_cap` uses it for the ribs of a key cap.
 
 The bracket is its profile extruded, and the second plane of symmetry is

@@ -1488,6 +1488,12 @@ class Solid(Mixin3D[TopoDS_Solid]):
           first intersecting surface behind the profile.
         * ``Until.FIRST`` — Reverse the direction and stop at the farthest
           surface behind the profile.
+        * ``Until.THROUGH_ALL`` — Extrude forward through all of the target,
+          stopping where the target ends along the direction. The depth comes
+          from the target, so a through cut stays through when the target
+          changes size. A profile on the target with no material ahead of it,
+          a sketch on a face facing out of the part, goes the other way, into
+          the material, as a hole does.
 
         When ``Until.PREVIOUS`` or ``Until.FIRST`` are used, the extrusion
         direction is automatically inverted before execution.
@@ -1540,6 +1546,9 @@ class Solid(Mixin3D[TopoDS_Solid]):
             direction *= -1
             until = Until.NEXT if until == Until.PREVIOUS else Until.LAST
 
+        if until == Until.THROUGH_ALL:
+            return cls._extrusion_through_all(profile, target, direction, taper)
+
         # Extrude the profile far enough to pass right through the target
         reach = find_max_dimension([profile, target])
         if taper == 0:
@@ -1576,6 +1585,50 @@ class Solid(Mixin3D[TopoDS_Solid]):
         if len(solids) != 1:  # pragma: no cover
             raise RuntimeError("Extrusion is not a single solid")
         return solids[0]
+
+    @classmethod
+    def _extrusion_through_all(
+        cls,
+        profile: Face,
+        target: Compound | Solid,
+        direction: Vector,
+        taper: float,
+    ) -> Solid:
+        """``profile`` extruded along ``direction`` to the far end of ``target``.
+
+        If no material of the target lies that way and the profile is on the
+        target - a sketch on a face, facing out of the part - the extrusion
+        goes the other way, into the material, as a hole does.
+        """
+
+        def through(along: Vector) -> Solid | None:
+            # Far enough that every point of the profile reaches the far end
+            # of the target, measured in a frame looking along the direction
+            ahead = Plane(profile.center(), z_dir=along)
+            target_end = ahead.to_local_coords(target).bounding_box(optimal=True).max.Z
+            profile_start = (
+                ahead.to_local_coords(profile).bounding_box(optimal=True).min.Z
+            )
+            length = target_end - profile_start
+            if length <= TOLERANCE:
+                return None
+            vector = along.normalized() * length
+            if taper == 0:
+                extrusion = Solid.extrude(profile, vector)
+            else:
+                extrusion = Solid.extrude_taper(profile, vector, taper)
+            # Touching the target is not going through it
+            common = extrusion.intersect(target)
+            if common is None or sum(s.volume for s in common.solids()) <= TOLERANCE:
+                return None
+            return extrusion
+
+        extrusion = through(direction)
+        if extrusion is None and profile.distance(target) <= TOLERANCE:
+            extrusion = through(-direction)
+        if extrusion is None:
+            raise ValueError("No intersection: extrusion does not pass through target")
+        return extrusion
 
     @classmethod
     def _extrusion_until_next(
